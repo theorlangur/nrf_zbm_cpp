@@ -14,8 +14,8 @@ namespace zbm
         using soil_moisture_t       = measure_tpl_t<kZB_ZCL_CLUSTER_ID_SOIL_MOISTURE>;
         using soil_moisture_ext_t   = measure_tpl_ext_t<kZB_ZCL_CLUSTER_ID_SOIL_MOISTURE>;
 
-        inline uint16_t FromRelH(float v) { return uint16_t(v * 100); }
-        inline float ToRelH(uint16_t v) { return float(v) / 100.f; }
+        inline uint16_t FromSoilM(float v) { return uint16_t(v * 100); }
+        inline float ToSoilM(uint16_t v) { return float(v) / 100.f; }
     }
 }
 #endif
