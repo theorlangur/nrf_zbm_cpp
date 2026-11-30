@@ -125,7 +125,7 @@ namespace zbm
         {
             if (IsRunning())
             {
-                zb_schedule_alarm_cancel(on_scheduled_alarm<CB>, h, nullptr);
+                zigbee_schedule_alarm_cancel(on_scheduled_alarm<CB>, h);
                 g_TimerList.Free(h);
                 h = timer_list_t::kInvalidHandle;
             }
@@ -150,7 +150,7 @@ namespace zbm
                     //soon we'll be out of handles - let's restart at a convenient moment
                     g_RunningOutOfHandles = true;
                 }
-                return zb_schedule_app_alarm(on_scheduled_alarm<CB>, h, ZB_MILLISECONDS_TO_BEACON_INTERVAL(time));
+                return zigbee_schedule_alarm(on_scheduled_alarm<CB>, h, ZB_MILLISECONDS_TO_BEACON_INTERVAL(time));
             }else
                 return RET_NO_MEMORY;
         }
