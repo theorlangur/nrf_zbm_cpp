@@ -67,6 +67,7 @@ namespace zbm
             int32_t minBatteryVoltage = 900;//mV
             bool with_regulators = true;
             bool disconnect_adc = false;
+            bool different_thread = false;
         };
 
         template<battery_cfg_t cfg, class EP>
@@ -103,8 +104,18 @@ namespace zbm
                             &batteryVoltage);
 
                     printk("update_battery_state_zb: volt %d\r\n", batteryVoltage);
-                    zb_ep.template set<kAttrBattVoltage>(uint8_t(batteryVoltage / 100));
-                    zb_ep.template set<kAttrBattPercentage>(uint8_t((batteryVoltage - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
+                    if constexpr (cfg.different_thread)
+                    {
+                        static alarm_ext_16_t g_Callback;
+                        g_Callback.Setup([batteryVoltage, this]{
+                                zb_ep.template set<kAttrBattVoltage>(uint8_t(batteryVoltage / 100));
+                                zb_ep.template set<kAttrBattPercentage>(uint8_t((batteryVoltage - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
+                        }, 0);
+                    }else
+                    {
+                        zb_ep.template set<kAttrBattVoltage>(uint8_t(batteryVoltage / 100));
+                        zb_ep.template set<kAttrBattPercentage>(uint8_t((batteryVoltage - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
+                    }
                 }
             }
 
