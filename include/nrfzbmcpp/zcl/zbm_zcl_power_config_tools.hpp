@@ -83,6 +83,7 @@ namespace zbm
             const struct device *regulator;
             const struct device *gpio_port;
             int gpio_pin;
+            int32_t last_measured_voltage = 0;
 
             void update()
             {
@@ -99,22 +100,22 @@ namespace zbm
                 int err = adc_read_dt(&adc_channels[cfg.battery_adc_channel], &sequence);
                 if (err == 0)
                 {
-                    int32_t batteryVoltage = (int32_t)buf;
+                    last_measured_voltage = (int32_t)buf;
                     adc_raw_to_millivolts_dt(&adc_channels[cfg.battery_adc_channel],
-                            &batteryVoltage);
+                            &last_measured_voltage);
 
-                    printk("update_battery_state_zb: volt %d\r\n", batteryVoltage);
+                    printk("update_battery_state_zb: volt %d\r\n", last_measured_voltage);
                     if constexpr (cfg.different_thread)
                     {
                         static alarm_ext_16_t g_Callback;
-                        g_Callback.Setup([batteryVoltage, this]{
-                                zb_ep.template set<kAttrBattVoltage>(uint8_t(batteryVoltage / 100));
-                                zb_ep.template set<kAttrBattPercentage>(uint8_t((batteryVoltage - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
+                        g_Callback.Setup([this]{
+                                zb_ep.template set<kAttrBattVoltage>(uint8_t(last_measured_voltage / 100));
+                                zb_ep.template set<kAttrBattPercentage>(uint8_t((last_measured_voltage - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
                         }, 0);
                     }else
                     {
-                        zb_ep.template set<kAttrBattVoltage>(uint8_t(batteryVoltage / 100));
-                        zb_ep.template set<kAttrBattPercentage>(uint8_t((batteryVoltage - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
+                        zb_ep.template set<kAttrBattVoltage>(uint8_t(last_measured_voltage / 100));
+                        zb_ep.template set<kAttrBattPercentage>(uint8_t((last_measured_voltage - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
                     }
                 }
             }
