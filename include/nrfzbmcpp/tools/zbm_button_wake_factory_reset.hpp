@@ -5,6 +5,7 @@
 #include "../zcl/zbm_zcl_poll_ctrl.hpp"
 #include <zephyr/kernel.h>
 #include <zephyr/input/input.h>
+#include <zephyr/logging/log.h>
 
 namespace zbm
 {
@@ -44,6 +45,7 @@ namespace zbm
         {
             static void restore_long_poll_stop_turbo(uint8_t p)
             {
+                LOG_INF("restore_long_poll_stop_turbo");
                 zb_zdo_pim_turbo_poll_continuous_leave(0);
                 if constexpr(cfg.pPollCtrl)
                     zb_zdo_pim_set_long_poll_interval(cfg.pPollCtrl->long_poll_interval * 4 * 1000);
@@ -60,10 +62,15 @@ namespace zbm
                 {
                 case cfg.ZB_WAKEUP://short press
                     {
+                        LOG_INF("ZB_WAKEUP pressed");
                         if (!ZB_JOINED())
+                        {
+                            LOG_WRN("not joined, ignoring");
                             return;
+                        }
 
                         zigbee_schedule_callback([](uint8_t){ 
+                            LOG_INF("actively polling; window duration: %d", cfg.kWakeWindowDurationTicks);
                             zigbee_schedule_alarm_cancel(restore_long_poll_stop_turbo, ZB_ALARM_ALL_CB);
                             zb_zdo_pim_set_long_poll_interval(cfg.kWakeUpLongPoll);
                             zb_zdo_pim_start_turbo_poll_continuous(cfg.kTurboPoll);
@@ -72,6 +79,7 @@ namespace zbm
                     }
                     break;
                 case cfg.ZB_FACTORY_RESET://long press
+                    LOG_INF("ZB_FACTORY_RESET pressed");
                     zigbee_schedule_callback(zb_bdb_reset_via_local_action,0);
                     break;
                 default:
