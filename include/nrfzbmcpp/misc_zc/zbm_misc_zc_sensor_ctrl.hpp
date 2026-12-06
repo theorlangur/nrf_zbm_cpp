@@ -18,7 +18,7 @@ namespace zbm
             /* Attributes                                                         */
             /**********************************************************************/
             [[=attribute_a{.id = 0, .a = access_t::RW}]]
-            uint16_t internal_measurements_interval_ms = 0;
+            uint16_t internal_measurements_interval = 0;//in 1/10 of seconds (e.g. 10 - 1 second, 5 - 0.5 seconds)
 
             /**********************************************************************/
             /* Commands                                                           */
