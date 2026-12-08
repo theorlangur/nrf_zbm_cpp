@@ -2,6 +2,7 @@
 #define ZBM_PERSIST_HPP
 
 #include "zbm_annotations.hpp"
+#include "../tools/zbm_thread_lock.hpp"
 #include <cstring>
 #include <cstddef>
 #include <cstdint>
@@ -52,6 +53,47 @@ namespace zbm
         bool autosave = true;
     };
 
+    /**********************************************************************/
+    /* Device-wide persistence policy: [[=persist_policy_a{...}]]          */
+    /*                                                                     */
+    /* Put it on the device context struct definition (or on the device    */
+    /* context object) to choose how attribute writes / dirty marks are    */
+    /* turned into NVRAM stores:                                           */
+    /*  - Immediate (default): the dataset is stored synchronously right   */
+    /*    at the attribute write (the old behaviour);                      */
+    /*  - Debounced: writes are coalesced - a one-shot ZBOSS alarm stores  */
+    /*    the dirty datasets window_ms after the last write; every write   */
+    /*    inside the window restarts it;                                   */
+    /*                                                                     */
+    /* All alarms run in the ZBOSS thread context; scheduling them is      */
+    /* thread/ISR-safe (zigbee_schedule_alarm marshals when needed).       */
+    /**********************************************************************/
+    enum class persist_save_mode_t : zb_uint8_t
+    {
+        Immediate = 0,
+        Debounced,
+    };
+
+    struct persist_policy_a
+    {
+        persist_save_mode_t mode = persist_save_mode_t::Immediate;
+        uint32_t window_ms = 1000;         //Debounced: window length
+    };
+
+    //policy of the device: annotation on the device context object or its type
+    consteval persist_policy_a get_persist_policy(std::meta::info dev_ref)
+    {
+        auto anns = std::meta::annotations_of_with_type(dev_ref, ^^zbm::persist_policy_a);
+        if (anns.empty())
+        {
+            auto ty = std::meta::remove_cvref(std::meta::type_of(dev_ref));
+            anns = std::meta::annotations_of_with_type(ty, ^^zbm::persist_policy_a);
+        }
+        if (!anns.empty())
+            return std::meta::extract<persist_policy_a>(anns[0]);
+        return {};
+    }
+
     namespace persist_impl
     {
         //installed by nvram_persistence_t::register_all(); invoked from the
@@ -59,10 +101,112 @@ namespace zbm
         using dataset_save_fn_t = zb_ret_t(*)(nvram_dataset_t);
         inline dataset_save_fn_t g_DatasetSaveFn = nullptr;
 
+        //mode-dependent "request persistence" entry point, installed by
+        //register_all() according to the device persistence policy
+        using dataset_save_request_fn_t = void(*)(nvram_dataset_t);
+        inline dataset_save_request_fn_t g_SaveRequestFn = nullptr;
+
         inline void request_dataset_save(nvram_dataset_t ds)
+        {
+            if (g_SaveRequestFn)
+                g_SaveRequestFn(ds);
+        }
+
+        /******************************************************************/
+        /* Deferred persistence machinery (Debounced policy)               */
+        /*                                                                 */
+        /* g_DirtyMask: one bit per dataset - set on a write request /     */
+        /* dirty mark, cleared by the saver once the dataset is stored.    */
+        /* A one-shot alarm (re)started by every request stores the dirty  */
+        /* datasets when the window closes.                                */
+        /******************************************************************/
+        inline zb_uint8_t g_DirtyMask = 0;
+        inline thread::spin_lock_t g_StateLock;
+        inline uint32_t g_DebounceWindowMs = 0;
+
+        inline zb_uint8_t dataset_bit(nvram_dataset_t ds)
+        {
+            switch (ds)
+            {
+                case nvram_dataset_t::App1: return 0x01;
+                case nvram_dataset_t::App2: return 0x02;
+                case nvram_dataset_t::App3: return 0x04;
+                case nvram_dataset_t::App4: return 0x08;
+                default: return 0;
+            }
+        }
+
+        inline void request_save_immediate(nvram_dataset_t ds)
         {
             if (g_DatasetSaveFn)
                 g_DatasetSaveFn(ds);
+        }
+
+        inline void set_dirty_bit(nvram_dataset_t ds)
+        {
+            auto bit = dataset_bit(ds);
+            if (bit == 0)
+                return;
+            thread::lock_guard_t l(&g_StateLock);
+            g_DirtyMask |= bit;
+        }
+
+        inline void clear_dirty_bit(nvram_dataset_t ds)
+        {
+            auto bit = dataset_bit(ds);
+            if (bit == 0)
+                return;
+            thread::lock_guard_t l(&g_StateLock);
+            g_DirtyMask &= ~bit;
+        }
+
+        //take-and-clear every dirty bit (under the lock), store outside the
+        //lock, restore the bit if the store failed
+        inline void save_dirty_datasets()
+        {
+            static constexpr nvram_dataset_t kAllDatasets[4] = {
+                nvram_dataset_t::App1, nvram_dataset_t::App2,
+                nvram_dataset_t::App3, nvram_dataset_t::App4};
+            for(size_t i = 0; i < 4; ++i)
+            {
+                bool save_it = false;
+                {
+                    thread::lock_guard_t l(&g_StateLock);
+                    auto bit = dataset_bit(kAllDatasets[i]);
+                    if (bit != 0 && (g_DirtyMask & bit))
+                    {
+                        g_DirtyMask &= ~bit;
+                        save_it = true;
+                    }
+                }
+                if (save_it && (!g_DatasetSaveFn || g_DatasetSaveFn(kAllDatasets[i]) != RET_OK))
+                {
+                    thread::lock_guard_t l(&g_StateLock);
+                    g_DirtyMask |= dataset_bit(kAllDatasets[i]);
+                }
+            }
+        }
+
+        //Debounced: every request restarts the one-shot window alarm; the
+        //alarm handler stores everything marked during the window
+        inline void on_debounce_timeout(zb_uint8_t)
+        {
+            save_dirty_datasets();
+        }
+
+        inline void request_save_debounced(nvram_dataset_t ds)
+        {
+            auto bit = dataset_bit(ds);
+            if (bit == 0)
+                return;
+            {
+                thread::lock_guard_t l(&g_StateLock);
+                g_DirtyMask |= bit;
+            }
+            //restart the window
+            zigbee_schedule_alarm_cancel(&on_debounce_timeout, 0);
+            zigbee_schedule_alarm(&on_debounce_timeout, 0,
+                    ZB_MILLISECONDS_TO_BEACON_INTERVAL(g_DebounceWindowMs));
         }
 
         struct persist_type_check_res_t
@@ -449,31 +593,45 @@ namespace zbm
         //marshal with zigbee_schedule_callback/zb_schedule_app_callback otherwise
         static zb_ret_t save(nvram_dataset_t ds)
         {
+            //clear any pending deferred-save bit for this dataset first: a
+            //write arriving while the image is serialized re-sets the bit,
+            //so a failed store is retried by the deferred machinery
+            //(no-op in Immediate mode)
+            persist_impl::clear_dirty_bit(ds);
+            zb_ret_t res;
             switch (ds)
             {
                 case nvram_dataset_t::App1:
                     if constexpr (dataset_used<nvram_dataset_t::App1>())
-                        return zb_nvram_write_dataset(ZB_NVRAM_APP_DATA1);
+                        res = zb_nvram_write_dataset(ZB_NVRAM_APP_DATA1);
                     else
-                        return RET_ERROR;
+                        res = RET_ERROR;
+                    break;
                 case nvram_dataset_t::App2:
                     if constexpr (dataset_used<nvram_dataset_t::App2>())
-                        return zb_nvram_write_dataset(ZB_NVRAM_APP_DATA2);
+                        res = zb_nvram_write_dataset(ZB_NVRAM_APP_DATA2);
                     else
-                        return RET_ERROR;
+                        res = RET_ERROR;
+                    break;
                 case nvram_dataset_t::App3:
                     if constexpr (dataset_used<nvram_dataset_t::App3>())
-                        return zb_nvram_write_dataset(ZB_NVRAM_APP_DATA3);
+                        res = zb_nvram_write_dataset(ZB_NVRAM_APP_DATA3);
                     else
-                        return RET_ERROR;
+                        res = RET_ERROR;
+                    break;
                 case nvram_dataset_t::App4:
                     if constexpr (dataset_used<nvram_dataset_t::App4>())
-                        return zb_nvram_write_dataset(ZB_NVRAM_APP_DATA4);
+                        res = zb_nvram_write_dataset(ZB_NVRAM_APP_DATA4);
                     else
-                        return RET_ERROR;
+                        res = RET_ERROR;
+                    break;
                 default:
-                    return RET_ERROR;
+                    res = RET_ERROR;
+                    break;
             }
+            if (res != RET_OK)
+                persist_impl::set_dirty_bit(ds);
+            return res;
         }
 
         static zb_ret_t save_all()
@@ -491,11 +649,21 @@ namespace zbm
         }
 
         //registers the NVRAM callbacks for all datasets in use and installs the
-        //autosave trigger. must run before zigbee_enable() (datasets are read
-        //during stack init).
+        //save-request machinery according to the device persistence policy.
+        //must run before zigbee_enable() (datasets are read during stack init).
         static void register_all()
         {
+            constexpr auto policy = get_persist_policy(dev_ref);
             persist_impl::g_DatasetSaveFn = &save;
+            if constexpr (policy.mode == persist_save_mode_t::Debounced)
+            {
+                persist_impl::g_SaveRequestFn = &persist_impl::request_save_debounced;
+                persist_impl::g_DebounceWindowMs = policy.window_ms;
+            }
+            else
+            {
+                persist_impl::g_SaveRequestFn = &persist_impl::request_save_immediate;
+            }
             if constexpr (dataset_used<nvram_dataset_t::App1>())
             {
                 zb_nvram_register_app1_read_cb(&read_cb<nvram_dataset_t::App1>);
@@ -543,6 +711,18 @@ namespace zbm
     zb_ret_t save_persisted_all()
     {
         return nvram_persistence_t<dev_ref>::save_all();
+    }
+
+    /* Requests persistence of one dataset according to the configured policy:
+     *  - Immediate:  stored now (equivalent to save_persisted);
+     *  - Debounced:  (re)starts the debounce window - the dataset is stored
+     *                when the window closes.
+     * Use after modifying plain (non-ZCL) persisted members; attribute
+     * writes trigger the same path automatically. */
+    template<std::meta::info dev_ref>
+    void mark_persisted_data_dirty(nvram_dataset_t ds)
+    {
+        persist_impl::request_dataset_save(ds);
     }
 }
 
