@@ -32,6 +32,11 @@ the CMake target is `NrfZBMCpp`.
 - **Ready-made ZCL clusters** — Basic, On/Off, Temperature, Relative Humidity, CO2,
   Soil Moisture, Occupancy Sensing, Identify, Power Configuration, Poll Control,
   Groups, Scenes, plus custom (manufacturer-specific) example clusters.
+- **NVRAM persistence** — annotate attributes and plain data members with
+  `[[=zbm::persist_a]]`; the framework generates the dataset image, versioning
+  and ZBOSS read/write callbacks, persists automatically on attribute writes
+  (synchronously or debounced via a device-wide `[[=zbm::persist_policy_a]]`),
+  and offers explicit save/dirty-mark APIs — see [PERSISTENCE.md](PERSISTENCE.md).
 - **Handy utilities** — ZBOSS alarm/timer wrappers with lambda support, compile-time
   `std::format`-like formatter, ring buffer, spinlocks, scope guards, button-based
   wake-up/factory-reset helper, battery measurement block.
@@ -160,9 +165,12 @@ Custom (manufacturer-specific) examples live in `zbm::misc_zc`
 ## Documentation
 
 - [USAGE.md](USAGE.md) — full guide: integration, device definition, attributes,
-  commands, callbacks, signals, custom clusters, utilities, reference applications.
+  commands, callbacks, signals, NVRAM persistence, custom clusters, utilities,
+  reference applications.
 - [IMPLEMENTATION.md](IMPLEMENTATION.md) — implementation blocks, key locations,
   compile-time pipeline and runtime dispatch overview.
+- [PERSISTENCE.md](PERSISTENCE.md) — NVRAM persistence layer: annotations,
+  dataset image format, save policies and implementation details.
 
 ## Reference applications
 

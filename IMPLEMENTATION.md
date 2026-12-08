@@ -10,9 +10,9 @@ The library works in three stages:
 
 1. **Compile-time analysis** — `consteval` functions reflect over the user's
    device context struct, extract annotations (`ep_a`, `cluster_a`,
-   `attribute_a`, `cmd_in_a`, `cmd_out_a`), verify uniqueness, and compute all
-   configuration counters (cluster counts, reporting/CVC attribute counts,
-   duplicate-cluster depths).
+   `attribute_a`, `cmd_in_a`, `cmd_out_a`, `persist_a`, `persist_policy_a`),
+   verify uniqueness, and compute all configuration counters (cluster counts,
+   reporting/CVC attribute counts, duplicate-cluster depths).
 2. **Compile-time code generation** — `std::meta::define_aggregate` synthesizes
    the storage types (per-endpoint struct, per-endpoint cluster list, handler
    bundle); `template for` unrolls dispatcher functions; ZBOSS descriptor
@@ -46,6 +46,7 @@ include/nrfzbmcpp/
     zbm_ep.hpp                   endpoint factories + ep_front_t (set/send API)
     zbm_cluster.hpp              cluster_t, cluster init + runtime dispatchers
     zbm_cluster_impl.hpp         hook_/validate_ naming convention discovery
+    zbm_persist.hpp              NVRAM persistence layer (see PERSISTENCE.md)
     zbm_cmd.hpp                  cmd_out_t, raw send/receive plumbing
     zbm_handlers.hpp             tpl_device_cb device-callback dispatch
     zbm_signals.hpp              tpl_signal_handler signal dispatch
@@ -185,12 +186,53 @@ cluster's command dispatcher is not generated at all (code size optimization).
   - `on_cluster_check_value` — runs the attribute's `validator` or the
     handler type's `validate_<attr>`; EP-routing for duplicates.
   - `on_cluster_write_hook` — deserializes the new value and calls the
-    handler type's `hook_<attr>`.
+    handler type's `hook_<attr>`; for clusters with auto-saved attributes it
+    additionally applies the write itself and requests NVRAM persistence
+    (section 7).
 - `impl/zbm_cluster_impl.hpp` — reflection-based discovery and shape checking
   of the `hook_*` / `validate_*` naming conventions, producing detailed
   compile-time diagnostics via `comp_str_t`.
 
-## 7. Commands — `impl/zbm_cmd.hpp` (+ endpoint part of `zbm_ep.hpp`)
+## 7. NVRAM persistence — `impl/zbm_persist.hpp`
+
+Design document: [PERSISTENCE.md](PERSISTENCE.md).
+
+- Annotations: `persist_a` (on cluster attributes — together with
+  `attribute_a` — and on plain members), `persist_policy_a` +
+  `persist_save_mode_t` (device-wide `Immediate`/`Debounced` save policy);
+  `get_persist_policy` reads the policy annotation from the device context
+  struct/object at compile time.
+- `extract_persisted_members<^^dev_ctx>` — recursive consteval walk
+  (depth-limited) collecting image leaves: `persist_a` members as whole
+  images; clusters contribute only their `attribute_a`+`persist_a` members;
+  other complete class-type members are walked as plain containers. All
+  branching is `if constexpr` with consteval predicates — GCC 16 quirk:
+  mixing runtime `if` with `else if constexpr` inside `template for` selects
+  wrong branches.
+- `nvram_persistence_t<dev_ref>` — per-device image layout
+  (`[version byte][member images in declaration order]`; trivially-copyable
+  members only; all members of a dataset must agree on `version`),
+  serialize/deserialize with version-mismatch fallback to compiled-in
+  defaults, `zb_nvram_register_appN_read/write_cb` registration
+  (`register_all`, which also installs the policy's save-request function
+  pointer), `save`/`save_all`.
+- Auto-save: `cluster_t` gains `persisted_attrs_info` +
+  `has_auto_saved_attributes()`; `get_handling_needs`, `cluster_needs_init`
+  and `analyze_global_cluster_info` count such clusters as write-hook users,
+  and `generic_cluster_init` registers the hook even without a handler type.
+  `on_cluster_write_hook` applies the write itself via
+  `apply_attr_write<cluster_data_ref_refl, attr, type>` (ZBOSS calls the hook
+  before its own memcpy; wire sizes mirror `zb_zcl_get_attribute_size`), then
+  requests persistence through `persist_impl::request_dataset_save`.
+- Debounced policy: dirty mask (one bit per dataset, spinlock-protected) +
+  one-shot `zigbee_schedule_alarm` (thread/ISR-safe) restarted by every
+  request; the alarm handler stores the dirty datasets. Explicit `save()`
+  clears the pending dirty bit of the dataset it stores (restoring it on
+  failure), so explicit and deferred stores never duplicate.
+- Free API: `register_persisted_data`, `save_persisted`, `save_persisted_all`,
+  `mark_persisted_data_dirty`.
+
+## 8. Commands — `impl/zbm_cmd.hpp` (+ endpoint part of `zbm_ep.hpp`)
 
 - `cmd_out_t<Func>` — reflects the signature: parameter list (`g_Params`) and
   total size (max 10 args, ≤ `kMaxAllowedArgumentSize` = 100 bytes).
@@ -210,7 +252,7 @@ cluster's command dispatcher is not generated at all (code size optimization).
   optionally passing `cmd_raw_t` first; `cmd_handling_result_t{status, processed}`
   controls the ZCL response behavior.
 
-## 8. Device-callback dispatch — `impl/zbm_handlers.hpp`
+## 9. Device-callback dispatch — `impl/zbm_handlers.hpp`
 
 - `on_set_attribute_value<...>(ep_refl, target_refl)` — builds `cb_handler_t`
   records (free-function or instance+member-method form; the latter is wrapped
@@ -226,7 +268,7 @@ cluster's command dispatcher is not generated at all (code size optimization).
   views for string attributes — then falls through to
   `dev_cb_handlers_desc_t::default_handler`/`error_handler`.
 
-## 9. Signal dispatch — `impl/zbm_signals.hpp`
+## 10. Signal dispatch — `impl/zbm_signals.hpp`
 
 - `tpl_signal_handler<zb_ctx, sig_handlers_t...>` — the generated
   `zboss_signal_handler` body: lazily calls `zb_ctx.init()` on the first
@@ -236,7 +278,7 @@ cluster's command dispatcher is not generated at all (code size optimization).
   `g_SignalToParams` table, `void` or `std::optional<zb_ret_t>` return), and
   falls back to `zigbee_default_signal_handler`.
 
-## 10. Buffers and alarms
+## 11. Buffers and alarms
 
 - `impl/zbm_buf.hpp` — `buf_ptr_t`/`buf_view_ptr_t` RAII-ish wrappers around
   `zb_bufid_t`; `pre_alloc_zb_bufs_out<N>` fixed pool used for command sends.
@@ -245,7 +287,7 @@ cluster's command dispatcher is not generated at all (code size optimization).
   inline-lambda support via `tools::fixed_function_t`; includes low-on-handles
   monitoring ("counter of death" → warm reboot).
 
-## 11. Tools — `include/nrfzbmcpp/tools/`
+## 12. Tools — `include/nrfzbmcpp/tools/`
 
 - `zbm_refl_helpers.hpp` (`zbm::refl`) — `nsdms_with_parents` (member walking
   with bases), `name_with_hex` (generated member names), `find_member_by_name`,
@@ -262,7 +304,7 @@ cluster's command dispatcher is not generated at all (code size optimization).
 - `zbm_button_wake_factory_reset.hpp` — ready input-callback handler for
   sleepy devices (short press → turbo-poll window, long press → factory reset).
 
-## 12. Cluster definitions — `zcl/`, `misc_zc/`, `src/`
+## 13. Cluster definitions — `zcl/`, `misc_zc/`, `src/`
 
 - `zcl/*.hpp` — declarative cluster structs (see README table). Notable
   building blocks: `measure_tpl_*_t<ClusterID>` templates behind all measuring
@@ -276,13 +318,13 @@ cluster's command dispatcher is not generated at all (code size optimization).
   validation, write hooks persisting to NVRAM. Demonstrates the
   `cmd_raw_t` + `send_cmd_mem` low-level paths.
 
-## 13. Build — `CMakeLists.txt`
+## 14. Build — `CMakeLists.txt`
 
 `NrfZBMCpp` is a static library (one TU) with `INTERFACE` include directory,
 PUBLIC `-freflection`, and an optional `zephyr_interface` link so it inherits
 Zephyr/Kconfig/ZBOSS flags when built inside a Zephyr application.
 
-## 14. Storage and lifetime model
+## 15. Storage and lifetime model
 
 - All per-endpoint ZBOSS structures live in `constinit static inline` members
   of `ep_create_t` instantiations (one per annotated EP member), referenced by

@@ -11,10 +11,11 @@ Contents:
 4. [Dataset image format and versioning](#4-dataset-image-format-and-versioning)
 5. [Public API](#5-public-api)
 6. [Auto-save mechanics](#6-auto-save-mechanics)
-7. [Compile-time checks and diagnostics](#7-compile-time-checks-and-diagnostics)
-8. [Implementation notes (GCC 16 reflection quirks)](#8-implementation-notes-gcc-16-reflection-quirks)
-9. [Limitations and gotchas](#9-limitations-and-gotchas)
-10. [Example](#10-example)
+7. [Save policy: `[[=persist_policy_a]]`](#7-save-policy-persist_policy_a)
+8. [Compile-time checks and diagnostics](#8-compile-time-checks-and-diagnostics)
+9. [Implementation notes (GCC 16 reflection quirks)](#9-implementation-notes-gcc-16-reflection-quirks)
+10. [Limitations and gotchas](#10-limitations-and-gotchas)
+11. [Example](#11-example)
 
 ---
 
@@ -47,7 +48,9 @@ struct persist_a
 {
     nvram_dataset_t dataset = nvram_dataset_t::App1; // App1..App4 (ZB_NVRAM_APP_DATA1..4)
     uint8_t version = 0;                             // image format version, see below
-    bool autosave = true;                            // save on every attribute write
+    bool autosave = true;                            // participate in automatic
+                                                      // persistence on attribute
+                                                      // writes (timing: section 7)
 };
 ```
 
@@ -107,8 +110,9 @@ write callback):
 
 ```cpp
 // registers NVRAM read/write/size callbacks for all datasets in use and
-// installs the auto-save trigger. MUST run before zigbee_enable()
-// (datasets are read during stack init).
+// installs the save-request machinery according to the device persistence
+// policy. MUST run before zigbee_enable() (datasets are read during
+// stack init).
 template<std::meta::info dev_ref>
 void register_persisted_data();              // e.g. zbm::register_persisted_data<^^dev_ctx>()
 
@@ -119,6 +123,12 @@ zb_ret_t save_persisted(nvram_dataset_t ds);
 // explicit store of all datasets in use; ZBOSS thread context!
 template<std::meta::info dev_ref>
 zb_ret_t save_persisted_all();
+
+// request persistence of one dataset according to the configured policy
+// (Immediate: store now; Debounced: (re)start the window). Use after
+// modifying plain (non-ZCL) persisted members.
+template<std::meta::info dev_ref>
+void mark_persisted_data_dirty(nvram_dataset_t ds);
 ```
 
 `dev_ref` is the reflection of the device context object (`^^dev_ctx`).
@@ -144,7 +154,9 @@ registered even when no handler type is declared — see `get_handling_needs`,
    member (`impl/zbm_persist.hpp::zcl_attr_wire_size` mirrors the wire sizes
    of all fixed-length ZCL types); ZBOSS repeats the same copy right after the
    hook returns, which is harmless;
-2. requests a dataset save — `persist_impl::request_dataset_save(dataset)`.
+2. requests persistence of the dataset — `persist_impl::request_dataset_save
+   (dataset)`, which dispatches according to the device save policy
+   (section 7): store now, or (re)start the debounce window.
 
 The save trigger is a function pointer (`persist_impl::g_DatasetSaveFn`)
 installed by `nvram_persistence_t<dev_ref>::register_all()`. It is a no-op if
@@ -157,7 +169,58 @@ bookkeeping object; the attribute members live in the cluster data object,
 exposed as `cluster_t::cluster_data_ref_refl` — the hook applies writes
 through that reflection.
 
-## 7. Compile-time checks and diagnostics
+## 7. Save policy: `[[=persist_policy_a]]`
+
+By default (and historically) a persisted attribute write stores the dataset
+synchronously right at the write. For flash-wear and write-burst reasons the
+timing is configurable device-wide:
+
+```cpp
+struct persist_policy_a
+{
+    persist_save_mode_t mode = persist_save_mode_t::Immediate;
+    uint32_t window_ms = 1000;         //Debounced: window length
+};
+
+enum class persist_save_mode_t : zb_uint8_t
+{
+    Immediate,  // store synchronously at the write (old behaviour)
+    Debounced,  // coalesce writes into a window, store when it closes
+};
+```
+
+Place the annotation on the **device context struct definition** (or on the
+device context object); `register_persisted_data<^^dev_ctx>()` reads it at
+compile time (`get_persist_policy`) and wires the policy into the save
+machinery. One policy per device context.
+
+### Debounced
+
+Every write/dirty-mark sets the dataset's dirty bit and (re)starts a one-shot
+ZBOSS alarm (`window_ms`): each request cancels the pending alarm and
+reschedules it, so the store happens `window_ms` after the **last** write of a
+burst. On timeout all dirty datasets are stored. The same dirty-mark path
+serves plain (non-ZCL) members, which have no write hook — call
+`mark_persisted_data_dirty` after modifying them.
+
+### Shared machinery
+
+- **Dirty mask**: one bit per dataset (App1..App4), protected by a spinlock.
+  Bits are set by write/dirty-mark requests, cleared by the saver once a
+  dataset is stored; a failed store restores the bit so the deferred machinery
+  retries.
+- **Explicit saves interact cleanly**: `save()` clears the pending dirty bit
+  of the dataset it stores (restoring it on failure), so an explicit
+  `save_persisted` neither triggers nor duplicates a pending deferred store.
+- **Threading**: `zigbee_schedule_alarm`/`zigbee_schedule_alarm_cancel` are
+  thread- and ISR-safe (the OSIF layer marshals them into the ZBOSS thread via
+  a msgq + work item when called from elsewhere), so requests can come from
+  the write hook (ZBOSS thread) or from application threads. The actual store
+  runs in ZBOSS thread context (alarm handler). The debounce timer uses its
+  own dedicated callback function pointer with param 0, so canceling is
+  unambiguous.
+
+## 8. Compile-time checks and diagnostics
 
 - `persist_a` on a cluster member without `attribute_a` → compile error
   (`check_persisted_attributes`).
@@ -172,7 +235,7 @@ through that reflection.
   `static_assert`).
 - Diagnostics are accumulated into `static_assert_str_t` messages.
 
-## 8. Implementation notes (GCC 16 reflection quirks)
+## 9. Implementation notes (GCC 16 reflection quirks)
 
 The layer relies on, and worked around, several GCC 16 `-freflection`
 behaviors (all verified empirically):
@@ -199,7 +262,7 @@ behaviors (all verified empirically):
   for `const char*`, `std::string_view`, `size_t` and (added here)
   `comp_str_t` itself.
 
-## 9. Limitations and gotchas
+## 10. Limitations and gotchas
 
 - Persisted members must be trivially copyable; padding bytes of aggregates
   are stored as-is (do not rely on them across versions — bump `version`).
@@ -211,16 +274,22 @@ behaviors (all verified empirically):
   per application; the save-trigger registry holds one function pointer.
 - `autosave` on plain (non-ZCL) members is ignored — there is no write hook
   for them; use the explicit API.
-- Dataset images are written synchronously from the hook on every attribute
-  write; applications with very frequent attribute writes may prefer
-  `autosave = false` plus batched explicit saves.
+- With the default `Immediate` policy the dataset image is written
+  synchronously from the hook on every attribute write; applications with
+  very frequent attribute writes may prefer `autosave = false` plus batched
+  explicit saves, or the `Debounced` policy (section 7).
+- The `Debounced` policy delays persistence by up to one window: data written
+  shortly before a power loss can be lost. `Immediate` has no such window.
 
-## 10. Example
+## 11. Example
 
 See the `soil_moisture` reference application (`app/soil_moisture/src/main.cpp`):
 
 ```cpp
-struct device_ctx_t
+struct
+    [[=zbm::persist_policy_a{.mode = zbm::persist_save_mode_t::Debounced,
+                             .window_ms = 2000}]]
+    device_ctx_t
 {
     [[=zbm::ep_a{.ep = kEP, .dev_id = kDEV_ID, .dev_ver = 1}]]
     ep1_t ep1;
@@ -230,13 +299,15 @@ struct device_ctx_t
 
 // in the sensor_ctrl cluster definition:
 [[=attribute_a{.id = 0, .a = access_t::RW}]] [[=zbm::persist_a{}]]
-uint16_t internal_measurements_interval = 0; // autosaved on every write
+uint16_t internal_measurements_interval = 0; // autosaved via the policy
 ```
 
 - `main()` calls `zbm::register_persisted_data<^^dev_ctx>()` before
   `zigbee_enable()`;
-- a remote/local write of `internal_measurements_interval` is stored
-  automatically by the generated write hook (no application code needed);
+- a remote/local write of `internal_measurements_interval` marks the dataset
+  dirty via the generated write hook; the debounce alarm stores it 2 s after
+  the last write of a burst (no application code needed);
 - calibration changes are stored through
   `zigbee_schedule_callback(app_cfg_save_cb, 0)` →
-  `zbm::save_persisted<^^dev_ctx>(zbm::nvram_dataset_t::App1)`.
+  `zbm::save_persisted<^^dev_ctx>(zbm::nvram_dataset_t::App1)` (explicit,
+  immediate — it also cancels any pending deferred store of App1).

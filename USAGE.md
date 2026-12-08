@@ -12,14 +12,15 @@ Contents:
 5. [Attributes](#5-attributes)
 6. [Commands](#6-commands)
 7. [Reacting to remote attribute writes](#7-reacting-to-remote-attribute-writes)
-8. [Cluster handler types: hooks and validators](#8-cluster-handler-types-hooks-and-validators)
-9. [Zigbee signals](#9-zigbee-signals)
-10. [Multiple endpoints and duplicate clusters](#10-multiple-endpoints-and-duplicate-clusters)
-11. [Writing your own cluster](#11-writing-your-own-cluster)
-12. [Provided helpers](#12-provided-helpers)
-13. [Utilities](#13-utilities)
-14. [Reference applications](#14-reference-applications)
-15. [Limitations and gotchas](#15-limitations-and-gotchas)
+8. [Persisting state to NVRAM](#8-persisting-state-to-nvram)
+9. [Cluster handler types: hooks and validators](#9-cluster-handler-types-hooks-and-validators)
+10. [Zigbee signals](#10-zigbee-signals)
+11. [Multiple endpoints and duplicate clusters](#11-multiple-endpoints-and-duplicate-clusters)
+12. [Writing your own cluster](#12-writing-your-own-cluster)
+13. [Provided helpers](#13-provided-helpers)
+14. [Utilities](#14-utilities)
+15. [Reference applications](#15-reference-applications)
+16. [Limitations and gotchas](#16-limitations-and-gotchas)
 
 ---
 
@@ -101,7 +102,7 @@ one named `zb/zb_mem_cfg.hpp`):
 
 Sample apps build with `west build --board <board> -- -DCONF_FILE="prj.conf ..."
 -DCMAKE_TOOLCHAIN_FILE=<gcc16.cmake>`; see the `build-no-log.sh` scripts in the
-reference applications ([§14](#14-reference-applications)).
+reference applications ([§15](#15-reference-applications)).
 
 ## 3. Defining a device
 
@@ -117,7 +118,7 @@ struct ep1_t
     zbm::zcl::soil_moisture_basic_t soil_moisture;
     zbm::zcl::power_cfg_battery_info_t battery_info;
     zbm::zcl::poll_ctrl_auto_t    poll_ctrl;
-    zbm::misc_zc::sensor_ctrl_t   sensor_ctrl;//custom cluster, see §11
+    zbm::misc_zc::sensor_ctrl_t   sensor_ctrl;//custom cluster, see §12
 };
 
 struct device_ctx_t
@@ -450,7 +451,78 @@ The generated function builds a compile-time lookup table over
 `device_cb_id`s, filters handlers by endpoint/cluster/attribute, and finally
 calls `dev_cb_handlers_desc_t::default_handler` / `error_handler` if set.
 
-## 8. Cluster handler types: hooks and validators
+## 8. Persisting state to NVRAM
+
+Device state can be persisted to one of the four ZBOSS application NVRAM
+datasets (`ZB_NVRAM_APP_DATA1..4`) with the `[[=zbm::persist_a]]`
+annotation. The framework generates the dataset image layout (members in
+declaration order, one version byte), the ZBOSS read/write/size callbacks and
+the save triggers at compile time:
+
+```cpp
+struct device_ctx_t
+{
+    [[=zbm::ep_a{.ep = kEP, .dev_id = kDEV_ID, .dev_ver = 1}]]
+    ep1_t ep1;
+
+    [[=zbm::persist_a{}]]              //plain data member
+    my_calibration_t cfg;              //stored on explicit request
+};
+
+//inside a cluster definition:
+struct [[=cluster_a{.id = 0xFC85}]] sensor_ctrl_t
+{
+    [[=attribute_a{.id = 0, .a = access_t::RW}]] [[=zbm::persist_a{}]]
+    uint16_t internal_measurements_interval = 0; //stored on attribute writes
+};
+```
+
+Register before `zigbee_enable()` (the datasets are read during stack init):
+
+```cpp
+zbm::register_persisted_data<^^dev_ctx>();
+```
+
+API:
+
+```cpp
+zbm::save_persisted<^^dev_ctx>(zbm::nvram_dataset_t::App1); //store now (ZBOSS thread!)
+zbm::save_persisted_all<^^dev_ctx>();                       //store all datasets in use
+zbm::mark_persisted_data_dirty<^^dev_ctx>(zbm::nvram_dataset_t::App1); //defer per policy
+```
+
+- Annotated **cluster attributes** are persisted automatically on every write
+  — local (`set<>`) and remote ZCL writes alike: the framework applies the
+  write inside ZBOSS's write hook (which runs before ZBOSS copies the value)
+  and then requests persistence.
+- Annotated **plain members** (device context / endpoint / nested containers)
+  have no write hook — store them with `save_persisted`, or mark them dirty
+  with `mark_persisted_data_dirty` after modifying them.
+- `persist_a` fields: `dataset` (App1..App4), `version` (image format
+  version — bump it when the member set/layout changes; on a version mismatch
+  the compiled-in defaults are kept), `autosave` (cluster attributes only,
+  default `true`).
+
+**Save policy** — when deferred stores happen is configurable device-wide
+with `[[=zbm::persist_policy_a]]` on the device context struct:
+
+```cpp
+struct [[=zbm::persist_policy_a{.mode = zbm::persist_save_mode_t::Debounced,
+                                .window_ms = 2000}]]
+device_ctx_t { /*...*/ };
+```
+
+- `Immediate` (default): the dataset is stored synchronously at the attribute
+  write.
+- `Debounced`: writes only mark the dataset dirty; a one-shot ZBOSS alarm
+  stores it `window_ms` after the **last** write of a burst (each write
+  restarts the window).
+
+Saving must run in ZBOSS thread context — marshal it from application threads
+with `zigbee_schedule_callback`. See [PERSISTENCE.md](PERSISTENCE.md) for the
+image format, versioning and implementation details.
+
+## 9. Cluster handler types: hooks and validators
 
 A cluster annotation may reference a **handler type**:
 
@@ -491,7 +563,7 @@ struct my_handler_t
 - `unique = true` — the cluster must not appear more than once across all
   endpoints (compile error otherwise).
 
-## 9. Zigbee signals
+## 10. Zigbee signals
 
 ```cpp
 extern "C" void zboss_signal_handler(zb_bufid_t bufid)
@@ -525,7 +597,7 @@ extern "C" void zboss_signal_handler(zb_bufid_t bufid)
     `ZB_NWK_SIGNAL_PERMIT_JOIN_STATUS`,
     `ZB_ZDO_SIGNAL_DEVICE_INTERVIEW_FINISHED`, `ZB_ZDO_DEVICE_UNAVAILABLE`, ...).
 
-## 10. Multiple endpoints and duplicate clusters
+## 11. Multiple endpoints and duplicate clusters
 
 The same cluster (same ID **and** role) may be instantiated on several
 endpoints — e.g. `on_off_client_t` on EP1 and EP2 in [smart_button](https://github.com/theorlangur/smart_button),
@@ -548,7 +620,7 @@ Practical notes:
 - mark a cluster `unique = true` to turn "same cluster twice" into a compile
   error instead (used by `poll_ctrl_basic_auto_t`).
 
-## 11. Writing your own cluster
+## 12. Writing your own cluster
 
 Complete recipe (simplified from the `ld2412_t` cluster of
 [nrf_presence](https://github.com/theorlangur/nrf_presence/tree/zb_ref_1_4_0),
@@ -612,7 +684,7 @@ Rules of thumb:
 - use packed structs (`[[gnu::packed]]`) for anything transported as
   `bin_typed_t` (wire layout must match the in-memory layout);
 
-## 12. Provided helpers
+## 13. Provided helpers
 
 ### Poll control (sleepy devices)
 
@@ -659,7 +731,7 @@ INPUT_CALLBACK_DEFINE(DEVICE_DT_GET(DT_NODELABEL(long_presses_zb)), zb_button_in
 
 Short press → temporary turbo-poll window; long press → `zb_bdb_reset_via_local_action`.
 
-## 13. Utilities
+## 14. Utilities
 
 All in `zbm::tools` unless noted:
 
@@ -693,17 +765,17 @@ All in `zbm::tools` unless noted:
 - **Compile-time strings**: `zbm::comp_str_t<N>` / `static_assert_str_t` for
   building readable `static_assert` messages at compile time.
 
-## 14. Reference applications
+## 15. Reference applications
 
 Three working Zephyr apps using this library:
 
 | app | what it demonstrates |
 |---|---|
-| [nrf_soil_sensor](https://github.com/theorlangur/nrf_soil_sensor) (`soil_moisture`) | sleepy ZED sensor: custom control cluster with calibrate command, `poll_ctrl_auto_t`, attribute set marshalled from a workqueue (`zigbee_schedule_callback2`), NVRAM persistence of app config, battery block in a separate thread, button wake/factory reset helper, measurement-interval write callback |
+| [nrf_soil_sensor](https://github.com/theorlangur/nrf_soil_sensor) (`soil_moisture`) | sleepy ZED sensor: custom control cluster with calibrate command, `poll_ctrl_auto_t`, attribute set marshalled from a workqueue (`zigbee_schedule_callback2`), annotation-driven NVRAM persistence (`persist_a` + debounced save policy, see §8), battery block in a separate thread, button wake/factory reset helper, measurement-interval write callback |
 | [smart_button](https://github.com/theorlangur/smart_button) | pure On/Off **client** across two endpoints, fire-and-forget `send_cmd<..., {.response = false}>()`, manual turbo-poll window on button press, sleepy behavior |
 | [nrf_presence](https://github.com/theorlangur/nrf_presence/tree/zb_ref_1_4_0), branch `zb_ref_1_4_0` (`presence_multi_v2`) | the same custom cluster on **two endpoints** (`addHandlerDepth` routing), rich binary attributes (`bin_typed_t`, `bin_typed_array_t`, `str_t`), custom validators, `on_set_attribute_value` with function and member-method handlers, global error handler, custom ZCL status cluster with commands |
 
-## 15. Limitations and gotchas
+## 16. Limitations and gotchas
 
 - **GCC 16 + `-freflection` only.** No clang/earlier GCC support; `std::meta::info`
   is consteval-only, so all framework analysis must stay inside `consteval`
