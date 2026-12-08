@@ -56,6 +56,14 @@ namespace zbm
             }while(i);
             return operator+=(num + l);
         }
+
+        constexpr comp_str_t& operator+=(const comp_str_t& rhs)
+        {
+            for(size_t i = 0; i < rhs.len; ++i)
+                d[len++] = rhs.d[i];
+            d[len] = 0;
+            return *this;
+        }
     };
 
     using static_assert_str_t = comp_str_t<1024>;
