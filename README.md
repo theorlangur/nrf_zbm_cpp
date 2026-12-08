@@ -168,11 +168,15 @@ Custom (manufacturer-specific) examples live in `zbm::misc_zc`
 
 Working Zephyr apps using this library:
 
-- `soil_moisture` — sleepy soil moisture sensor (custom control cluster, poll control,
-  NVRAM persistence, button wake/factory reset).
-- `smart_button` — battery button (On/Off client, fire-and-forget commands, two endpoints).
-- `presence_multi_v2` — mmWave presence sensor (same custom cluster on two endpoints,
-  binary typed attributes, attribute-write callbacks).
+- [nrf_soil_sensor](https://github.com/theorlangur/nrf_soil_sensor) (`soil_moisture` app) —
+  sleepy soil moisture sensor: custom control cluster, poll control,
+  NVRAM persistence, button wake/factory reset.
+- [smart_button](https://github.com/theorlangur/smart_button) — battery button:
+  On/Off client, fire-and-forget commands, two endpoints.
+- [nrf_presence](https://github.com/theorlangur/nrf_presence/tree/zb_ref_1_4_0),
+  branch `zb_ref_1_4_0` (`presence_multi_v2` app) — mmWave presence sensor:
+  same custom cluster on two endpoints, binary typed attributes,
+  attribute-write callbacks.
 
 ## License
 

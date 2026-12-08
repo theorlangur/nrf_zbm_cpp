@@ -101,7 +101,7 @@ one named `zb/zb_mem_cfg.hpp`):
 
 Sample apps build with `west build --board <board> -- -DCONF_FILE="prj.conf ..."
 -DCMAKE_TOOLCHAIN_FILE=<gcc16.cmake>`; see the `build-no-log.sh` scripts in the
-reference applications.
+reference applications ([§14](#14-reference-applications)).
 
 ## 3. Defining a device
 
@@ -528,9 +528,10 @@ extern "C" void zboss_signal_handler(zb_bufid_t bufid)
 ## 10. Multiple endpoints and duplicate clusters
 
 The same cluster (same ID **and** role) may be instantiated on several
-endpoints — e.g. `on_off_client_t` on EP1 and EP2 in `smart_button`, or a custom
-`ld2412_t` on both endpoints in `presence_multi_v2`. ZBOSS registers cluster
-handlers globally per cluster ID+role, so the library:
+endpoints — e.g. `on_off_client_t` on EP1 and EP2 in [smart_button](https://github.com/theorlangur/smart_button),
+or a custom `ld2412_t` on both endpoints in
+[nrf_presence](https://github.com/theorlangur/nrf_presence/tree/zb_ref_1_4_0).
+ZBOSS registers cluster handlers globally per cluster ID+role, so the library:
 
 - computes a per-cluster "additional handling depth" at compile time (how many
   extra endpoints register the same cluster),
@@ -549,7 +550,9 @@ Practical notes:
 
 ## 11. Writing your own cluster
 
-Complete recipe (simplified from the `ld2412_t` cluster of `presence_multi_v2`):
+Complete recipe (simplified from the `ld2412_t` cluster of
+[nrf_presence](https://github.com/theorlangur/nrf_presence/tree/zb_ref_1_4_0),
+`presence_multi_v2` app):
 
 ```cpp
 namespace zbm::misc_zc
@@ -692,13 +695,13 @@ All in `zbm::tools` unless noted:
 
 ## 14. Reference applications
 
-Three working apps in the same workspace tree (`zb_1.4.0/app/`):
+Three working Zephyr apps using this library:
 
 | app | what it demonstrates |
 |---|---|
-| `soil_moisture` | sleepy ZED sensor: custom control cluster with calibrate command, `poll_ctrl_auto_t`, attribute set marshalled from a workqueue (`zigbee_schedule_callback2`), NVRAM persistence of app config, battery block in a separate thread, button wake/factory reset helper, measurement-interval write callback |
-| `smart_button` | pure On/Off **client** across two endpoints, fire-and-forget `send_cmd<..., {.response = false}>()`, manual turbo-poll window on button press, sleepy behavior |
-| `presence_multi_v2` | the same custom cluster on **two endpoints** (`addHandlerDepth` routing), rich binary attributes (`bin_typed_t`, `bin_typed_array_t`, `str_t`), custom validators, `on_set_attribute_value` with function and member-method handlers, global error handler, custom ZCL status cluster with commands |
+| [nrf_soil_sensor](https://github.com/theorlangur/nrf_soil_sensor) (`soil_moisture`) | sleepy ZED sensor: custom control cluster with calibrate command, `poll_ctrl_auto_t`, attribute set marshalled from a workqueue (`zigbee_schedule_callback2`), NVRAM persistence of app config, battery block in a separate thread, button wake/factory reset helper, measurement-interval write callback |
+| [smart_button](https://github.com/theorlangur/smart_button) | pure On/Off **client** across two endpoints, fire-and-forget `send_cmd<..., {.response = false}>()`, manual turbo-poll window on button press, sleepy behavior |
+| [nrf_presence](https://github.com/theorlangur/nrf_presence/tree/zb_ref_1_4_0), branch `zb_ref_1_4_0` (`presence_multi_v2`) | the same custom cluster on **two endpoints** (`addHandlerDepth` routing), rich binary attributes (`bin_typed_t`, `bin_typed_array_t`, `str_t`), custom validators, `on_set_attribute_value` with function and member-method handlers, global error handler, custom ZCL status cluster with commands |
 
 ## 15. Limitations and gotchas
 
