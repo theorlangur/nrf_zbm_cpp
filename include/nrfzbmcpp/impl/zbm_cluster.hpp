@@ -5,6 +5,7 @@
 #include "zbm_serialize.hpp"
 #include "zbm_device_const_init.hpp"
 #include "zbm_annotations.hpp"
+#include "zbm_persist.hpp"
 #include "zbm_cluster_impl.hpp"
 #include "zbm_cmd.hpp"
 
@@ -15,7 +16,7 @@ namespace zbm
     {
         using cluster_desc_t = [:std::meta::remove_cvref(std::meta::type_of(cluster_r)):];
         constexpr auto i = cluster_desc_t::g_ClusterA;
-        return i.pre_init || cluster_desc_t::template has_any_cmd_in_initialized<ep_mem_decl>() || (cluster_desc_t::attributes_want_check() > 0);
+        return i.pre_init || cluster_desc_t::template has_any_cmd_in_initialized<ep_mem_decl>() || (cluster_desc_t::attributes_want_check() > 0) || cluster_desc_t::has_auto_saved_attributes();
     }
 
     constexpr static  uint8_t kNeedsValueChecker = 0x01;
@@ -139,6 +140,9 @@ namespace zbm
         static constexpr auto cluster_data_ref_refl = cluster_ref;/*reflection of the cluster field reference (reference to an actual object)*/
         static constexpr auto attributes_info = std::define_static_array(extract_attributes_from_cluster(cluster_ref));
         static constexpr size_t N = attributes_info.size();
+        static constexpr auto persisted_attrs_info = std::define_static_array(extract_persisted_attributes(cluster_ref));
+        static constexpr auto persist_check = check_persisted_attributes(cluster_ref);
+        static_assert(persist_check.valid, persist_check.message);
         using cmd_info_t = cluster_cmd_info_t<cluster_data_type_t>;
 
         template<std::meta::info ep_mem_decl, typename Dummy=void>
@@ -166,11 +170,19 @@ namespace zbm
             return count;
         }
 
+        consteval static bool has_auto_saved_attributes()
+        {
+            for(auto pa : persisted_attrs_info)
+                if (pa.persist.autosave)
+                    return true;
+            return false;
+        }
+
         consteval static uint8_t get_handling_needs()
         {
             return (cmd_info_t::N_cmd_in > 0) * kNeedsCmdHandler 
                 + (attributes_want_check() > 0) * kNeedsValueChecker
-                + (cluster_impl::check_handler_for_hook_type<g_ClusterA.handler>().hooks > 0) * kNeedsWriteHook
+                + ((cluster_impl::check_handler_for_hook_type<g_ClusterA.handler>().hooks > 0 || has_auto_saved_attributes()) ? kNeedsWriteHook : 0)
                 ;
         }
 
@@ -440,6 +452,32 @@ namespace zbm
             }
         }
 
+        if constexpr (cluster_desc_t::has_auto_saved_attributes())
+        {
+            //ZBOSS calls this hook BEFORE copying the new value into the attribute
+            //storage: apply the write ourselves (the same way zb_zcl_set_attr_val
+            //would) so that the dataset serialization triggered right afterwards
+            //observes the new value; ZBOSS repeats the copy after the hook returns
+            template for (constexpr auto pa : cluster_desc_t::persisted_attrs_info)
+            {
+                if constexpr (pa.persist.autosave)
+                {
+                    if (pa.annotation.id == attr_id)
+                    {
+                        //the hook's cluster_ref points to the cluster_t bookkeeping
+                        //object; the attribute members live in the cluster data object
+                        //exposed as cluster_data_ref_refl
+                        apply_attr_write<cluster_desc_t::cluster_data_ref_refl, pa.attr, pa.annotation.type>(new_value);
+                        //GCC 16 quirk: reading a template-for loop variable's member
+                        //directly as a function argument is rejected as consteval-only;
+                        //copy to a local first
+                        nvram_dataset_t ds = pa.persist.dataset;
+                        persist_impl::request_dataset_save(ds);
+                    }
+                }
+            }
+        }
+
         if constexpr (cluster_desc_t::g_ClusterA.handler != std::meta::info{} && (cluster_impl::check_handler_for_hook_type<cluster_desc_t::g_ClusterA.handler>().hooks > 0))
         {
             //find the fitting static hook_* member function
@@ -505,12 +543,15 @@ namespace zbm
         if constexpr (attributes_want_check > 0)
             check_val = &on_cluster_check_value<cluster_r, ep, addHandlingDepth>;
 
-        if constexpr (cluster_desc_t::g_ClusterA.handler != std::meta::info{})
+        if constexpr (cluster_desc_t::g_ClusterA.handler != std::meta::info{} || cluster_desc_t::has_auto_saved_attributes())
         {
-            if constexpr (std::meta::is_class_type(cluster_desc_t::g_ClusterA.handler))
+            if constexpr (cluster_desc_t::g_ClusterA.handler != std::meta::info{})
             {
-                constexpr auto hook_check = cluster_impl::check_hook_type<typename [:cluster_desc_t::g_ClusterA.handler:]>();
-                static_assert(hook_check.valid, hook_check.message);
+                if constexpr (std::meta::is_class_type(cluster_desc_t::g_ClusterA.handler))
+                {
+                    constexpr auto hook_check = cluster_impl::check_hook_type<typename [:cluster_desc_t::g_ClusterA.handler:]>();
+                    static_assert(hook_check.valid, hook_check.message);
+                }
             }
             write_hook = on_cluster_write_hook<cluster_r, ep, addHandlingDepth>;
         }

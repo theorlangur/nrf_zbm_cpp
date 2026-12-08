@@ -39,6 +39,17 @@ namespace zbm
                         }
                     }
                 }
+                if (!needs_add_handler)
+                {
+                    //clusters with auto-saved attributes need a write hook as well
+                    auto persist_attrs = extract_persisted_attributes(ci.cluster);
+                    for(auto pa : persist_attrs)
+                        if (pa.persist.autosave)
+                        {
+                            needs_add_handler = true;
+                            break;
+                        }
+                }
 
                 if (needs_add_handler)
                 {
