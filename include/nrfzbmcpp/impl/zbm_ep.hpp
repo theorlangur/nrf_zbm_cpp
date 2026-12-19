@@ -346,9 +346,14 @@ namespace zbm
             /**********************************************************************/
             template<std::meta::info... attribute_refls, class CallbackType>
             zb_zcl_status_t read(CallbackType cb) { 
+                static_assert(sizeof...(attribute_refls), "Specify attributes to read");
+                static_assert(sizeof...(attribute_refls) && epa.read_attribute_support, "For Endpoint 'read_attribute_support' is not enabled");
+                
                 //1. check consistency of passed attributes: only from the same cluster
+                static_assert(all_attributes_from_same_cluster<attribute_refls...>(), "All attributes must belong to the same cluster");
 
-                //2. check attributes belong to the opposite type of cluster (server vs client)
+                //2. verify attributes belong to the opposite type of cluster (server vs client) that exists in this endpoint
+                static_assert(has_counterpart_cluster(attribute_refls...[0]), "This endpoint doesn't have a proper counterpart cluster (server or client)");
 
                 //3. form request
 
@@ -473,6 +478,39 @@ namespace zbm
             }
 
             private:
+
+            template<std::meta::info... attribute_refls>
+            static consteval bool all_attributes_from_same_cluster()
+            {
+                auto p = std::meta::parent_of(attribute_refls...[0]);
+                return ((std::meta::parent_of(attribute_refls) == p) && ...);
+            }
+
+            static consteval bool has_counterpart_cluster(std::meta::info attr_refl)
+            {
+                auto requested_cluster_ref = std::meta::parent_of(attr_refl);
+                auto req_ca_opt = get_cluster_annotation(requested_cluster_ref);
+                if (!req_ca_opt)
+                    return false;
+                auto requested_cluster_id = (*req_ca_opt).id;
+                auto requested_role = (*req_ca_opt).role;
+
+                static constexpr auto local_cluster_r = ^^typename cluster_list_factory_t<ep_ref>::cluster_list_t;
+                static constexpr auto local_cluster_mems = std::define_static_array(refl::nsdms_with_parents(local_cluster_r));
+                template for(constexpr auto m : local_cluster_mems)
+                {
+                    constexpr auto zbm_cluster_refl = std::meta::type_of(m);
+                    using zbm_cluster_t = typename [:zbm_cluster_refl:];
+                    constexpr auto zbm_cluster_type = std::meta::type_of(zbm_cluster_t::cluster_data_ref_refl);
+                    constexpr auto ca_opt = get_cluster_annotation(zbm_cluster_type);
+                    if constexpr (ca_opt)
+                    {
+                        if (((*ca_opt).id == requested_cluster_id) && ((*ca_opt).role != requested_role))
+                            return true;
+                    }
+                }
+                return false;
+            }
 
             template<send_cmd_config_t cfg, class... Args>
             std::optional<cmd_id_t> send_cmd_impl(cmd_out_a cmd_a, cluster_rt_a clust_a, zb_addr_u addr, addr_mode_t mode, uint8_t dst_ep, Args&&...args)
