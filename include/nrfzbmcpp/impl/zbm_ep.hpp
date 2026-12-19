@@ -57,7 +57,7 @@ namespace zbm
         consteval ep_base_t(ep_base_t const&) = delete;
         consteval ep_base_t(ep_base_t &&) = delete;
         template<size_t N, std::meta::info local_clusters_r, cluster_global_info_list_t<N> add_handlers_per_cluster>
-        consteval ep_base_t(ep_a epa, auto clusters, meta_ctr_param_t<local_clusters_r> dummy, meta_ctr_add_handler_param_t<add_handlers_per_cluster> dummy2):
+        consteval ep_base_t(ep_a epa, zb_device_handler_t dev_handler, auto clusters, meta_ctr_param_t<local_clusters_r> dummy, meta_ctr_add_handler_param_t<add_handlers_per_cluster> dummy2):
             simple_desc{ 
                 /*base struct*/{
                     .endpoint = epa.ep,
@@ -76,7 +76,7 @@ namespace zbm
             ep{
                 .ep_id = epa.ep,
                 .profile_id = ZB_AF_HA_PROFILE_ID,
-                .device_handler = nullptr,
+                .device_handler = dev_handler,
                 .identify_handler = nullptr,
                 .reserved_size = 0,
                 .reserved_ptr = nullptr,
@@ -340,6 +340,24 @@ namespace zbm
             template<std::meta::info attribute_refl, class A>
             zb_zcl_status_t set_checked(A &&arg) { return [:inject_attribute_type<attribute_refl, true>():](std::forward<A>(arg)); }
 
+
+            /**********************************************************************/
+            /* Reading attributes                                                 */
+            /**********************************************************************/
+            template<std::meta::info... attribute_refls, class CallbackType>
+            zb_zcl_status_t read(CallbackType cb) { 
+                //1. check consistency of passed attributes: only from the same cluster
+
+                //2. check attributes belong to the opposite type of cluster (server vs client)
+
+                //3. form request
+
+                //4. start timeout timer
+                
+                //5. invoke on receive
+                return {};
+            }
+
             /**********************************************************************/
             /* Sending commands                                                   */
             /**********************************************************************/
@@ -490,13 +508,28 @@ namespace zbm
 
                 return g_cmd_num++;
             }
+
+            static zb_uint8_t ep_zb_device_handler(zb_uint8_t param)
+            {
+                return ZB_FALSE;//default processing
+            }
+
+            public:
+                static constexpr zb_device_handler_t helper_get_device_handler_if_requested()
+                {
+                    if constexpr (epa.read_attribute_support)
+                        return &ep_zb_device_handler;
+                    else
+                        return nullptr;
+                }
         };
+
 
         //actual place where ZBOSS structures for attributes, commands for each cluster are stored
         constinit static inline cluster_list_factory_t<ep_ref>::cluster_list_t clusters{};
         //actual place where ZBOSS structures for endpoints with cluster descriptions are stored
         constinit static inline ep_front_t value{
-            {.ep_data{epa, cluster_list, meta_ctr_param_t<^^clusters>{}, meta_ctr_add_handler_param_t<global_cluster_info>{}}}
+            {.ep_data{epa, ep_front_t::helper_get_device_handler_if_requested(), cluster_list, meta_ctr_param_t<^^clusters>{}, meta_ctr_add_handler_param_t<global_cluster_info>{}}}
         };
         using handlers_factory_t = cluster_handler_factory_t<ep_ref>;
         using handlers_t = typename handlers_factory_t::handlers_t;
