@@ -25,6 +25,8 @@ namespace zbm
         template<class T>
         T* param() const { return bufid ? reinterpret_cast<T*>(zb_buf_get_tail_func(bufid, sizeof(T))) : nullptr; }
 
+        std::span<const std::uint8_t> const_view() const { return {(const uint8_t*)raw(), size()}; }
+
         zb_bufid_t bufid = 0;
     };
 
