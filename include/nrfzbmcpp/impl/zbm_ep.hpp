@@ -233,6 +233,10 @@ namespace zbm
             using send_request_func_t = bool (*)(uint16_t argsPoolIdx);
             using cancel_func_t = void (*)(uint16_t argsPoolIdx);
             inline static cmd_id_t g_cmd_num = 0;
+            static constexpr size_t kPreAllocatedOutBuffersCount = kCmdQueueSize + (size_t)epa.read_attribute_support/*1 additional reserved for reading attribute requests*/;
+            static constexpr size_t kMaxReadAttributeRequests = (size_t)epa.read_attribute_support;
+            static constexpr size_t kUserReadAttributeCallbackSize = sizeof(void*) * 3;
+            static constexpr size_t kInternalReadAttributeCallbackSize = kUserReadAttributeCallbackSize + sizeof(void*);
 
             //static_assert(kCmdMaxArgsSize <= kMaxAllowedArgumentSize, "Too much data for command arguments");
 
@@ -242,7 +246,7 @@ namespace zbm
                 zb_bufid_t buf = ZB_BUF_INVALID;
                 cmd_id_t cmd_id;
             };
-            inline static pre_alloc_zb_bufs_out<kCmdQueueSize> g_PreAllocBufs;
+            inline static pre_alloc_zb_bufs_out<kPreAllocatedOutBuffersCount> g_PreAllocBufs;
             inline static std::array<issued_cmd_t, kCmdQueueSize> g_IssuedCmds;
 
             static issued_cmd_t* find_free_issued_cmd_entry()
@@ -547,8 +551,145 @@ namespace zbm
                 return g_cmd_num++;
             }
 
-            static zb_uint8_t ep_zb_device_handler(zb_uint8_t param)
+            template<class... ArgsT>
+            struct typed_read_attribute_callback_signature_helper
             {
+                //expected 'shape' of user's callback, NB!: std::optional, not plain reference
+                using callback_t = zbm::tools::fixed_function_t<kUserReadAttributeCallbackSize,void(std::optional<ArgsT> const&...)>;
+            };
+
+            template<std::meta::info... attribute_refls>
+            static consteval std::meta::info get_read_attribute_callback_type()
+            {
+                auto cb_helper = std::meta::substitute(^^typed_read_attribute_callback_signature_helper, {std::meta::type_of(attribute_refls)...});
+                return std::meta::members_of(cb_helper, std::meta::access_context::current())[0];//'using' alias callback_t
+            }
+
+            template<std::meta::info... attribute_refls>
+            static consteval std::meta::info get_read_attribute_tuple_storage_type()
+            {
+                auto make_optional = [](std::meta::info attr_refl) consteval{
+                    return std::meta::substitute(^^std::optional, {std::meta::type_of(attr_refl)});
+                };
+                return std::meta::substitute(^^std::tuple, {make_optional(attribute_refls)...});
+            }
+
+            template<std::meta::info... attribute_refls>
+            struct read_attributes_response_handler_helper
+            {
+                using cb_t = typename [:get_read_attribute_callback_type<attribute_refls...>():];
+                using tuple_t = typename [:get_read_attribute_tuple_storage_type<attribute_refls...>():];
+
+                template<size_t StorageIdx, std::meta::info attribute_refl>
+                static bool try_store_attr(uint16_t attr_id, uint8_t received_type, std::span<const uint8_t> value, tuple_t &storage)
+                {
+                    constexpr auto a = get_attribute_annotation(attribute_refl);
+                    if (a.id == attr_id)
+                    {
+                        if (uint8_t(a.type) == received_type)
+                        {
+                            //TODO: add also support for variable and custom types like str_t, bin_t
+                            //types match, can safely decode
+                            auto &dst = std::get<StorageIdx>(storage);
+                            typename [:std::meta::type_of(attribute_refl):] local;
+                            std::memcpy(&local, value.data(), sizeof(local));
+                            //TODO: add sentinel checking if it exists for a type
+                            dst.emplace(local);
+                        }
+                        return true;
+                    }
+                    return false;
+                }
+
+                static void decode_into_slot(uint16_t attr_id, uint8_t received_type, std::span<const uint8_t> value, tuple_t &storage)
+                {
+                    return [&]<size_t...Idxs>(std::index_sequence<Idxs...>)
+                    {
+                        return (try_store_attr<Idxs, attribute_refls>() || ...);
+                    }(std::make_index_sequence<std::tuple_size_v<tuple_t>>());
+                }
+
+                cb_t cb;
+                zb_uint8_t operator()(zb_bufid_t bufid, int request_idx)
+                {
+                    tuple_t args_local_storage;//this is where arguments for calling 'cb' go, decoded from bufid (correct type alignment and stuff...)
+                    {
+                        buf_ptr_t buf(bufid);
+                        std::span<const std::uint8_t> payload = buf.const_view();
+                        while(payload.size() >= 3)
+                        {
+                            uint16_t attr_id;
+                            std::memcpy(&attr_id, payload.data(), 2); // LE wire format
+                            uint8_t status = payload[2];
+                            payload = payload.subspan(3);
+                            if (status != ZB_ZCL_STATUS_SUCCESS) {
+                                // Record ends here: no attr_type, no value bytes
+                                //handle_status(attr_id, status);
+                                continue;
+                            }
+
+                            if (payload.empty()) break;
+                            uint8_t type = payload[0];
+                            payload = payload.subspan(1);
+                            auto type_size = zb_zcl_get_attribute_size(type, payload.data());
+                            if (!type_size || type_size > payload.size()) break;
+
+                            auto value_bytes = payload.first(type_size);
+                            payload = payload.subspan(type_size);
+
+                            decode_into_slot(attr_id, type, value_bytes, args_local_storage);
+                        }
+                        //buffer freed
+                    }
+
+                    //invoke callback
+                    [&]<size_t... Idxs>(std::index_sequence<Idxs...>)
+                    {
+                        cb(std::get<Idxs>(args_local_storage)...);
+                    }(std::make_index_sequence<std::tuple_size_v<tuple_t>>());
+                    return ZB_TRUE;
+                }
+            };
+
+            struct read_attr_req_t
+            {
+                using generic_read_cb_t = zbm::tools::fixed_function_t<kInternalReadAttributeCallbackSize, zb_uint8_t(zb_uint8_t param, int request_idx)>;
+
+                generic_read_cb_t internal_callback;
+                uint16_t cluster_id;
+                frame_direction_t expected_direction;
+
+                void free() { cluster_id = 0xFFFF; }
+                bool is_free() const { return cluster_id == 0xFFFF; }
+
+                void allocate_for(uint16_t _cluster_id, frame_direction_t direction)
+                {
+                    assert(is_free() && "Entry not free");
+                    cluster_id = _cluster_id;
+                    expected_direction = direction;
+                }
+            };
+            [[no_unique_address]]inline static std::array<read_attr_req_t, kMaxReadAttributeRequests> g_IssuedAttributeReads;
+
+            static zb_uint8_t ep_zb_device_handler(zb_bufid_t bufid)
+            {
+                if constexpr (!kMaxReadAttributeRequests)
+                    return ZB_FALSE;//shortcut out
+
+                zb_zcl_parsed_hdr_t *cmd_info = ZB_BUF_GET_PARAM(bufid, zb_zcl_parsed_hdr_t);
+
+                if (cmd_info->cmd_id != ZB_ZCL_CMD_READ_ATTRIB_RESP || !cmd_info->is_common_command)
+                    return ZB_FALSE;//so far only read attribute responses can have special handling
+
+                for(int i = 0; i < kMaxReadAttributeRequests; ++i)
+                {
+                    auto &req = g_IssuedAttributeReads[i];
+                    if ((req.cluster_id == cmd_info->cluster_id) && (cmd_info->cmd_direction == (uint8_t)req.expected_direction))
+                    {
+                        req.free();//so that it could be re-used in the callback if needed
+                        return req.internal_callback(bufid, i);
+                    }
+                }
                 return ZB_FALSE;//default processing
             }
 
