@@ -29,7 +29,7 @@ the CMake target is `NrfZBMCpp`.
   `zb_ep.send_cmd<^^Cluster::cmd>(args...)` resolve IDs and argument packing from
   the reflected member; incoming command arguments are unpacked into typed
   parameters automatically.
-- **Ready-made ZCL clusters** — Basic, On/Off, Temperature, Relative Humidity, CO2,
+- **Ready-made ZCL clusters** — Basic, On/Off, Time, Temperature, Relative Humidity, CO2,
   Soil Moisture, Occupancy Sensing, Identify, Power Configuration, Poll Control,
   Groups, Scenes, plus custom (manufacturer-specific) example clusters.
 - **NVRAM persistence** — annotate attributes and plain data members with
@@ -146,6 +146,7 @@ int main(void)
 |---|---|
 | `zbm_zcl_basic.hpp` | `basic_min_t`, `basic_names_t`, `basic_ext_t`, `basic_client_t` |
 | `zbm_zcl_on_off.hpp` | `on_off_server_t`, `on_off_server_ext_t`, `on_off_client_t` |
+| `zbm_zcl_time.hpp` | `time_server_min_t`, `time_server_zone_dst_t`, `time_server_local_t`, `time_server_full_t`, `time_client_t` |
 | `zbm_zcl_temperature.hpp` | `temp_basic_t`, `temp_t`, `temp_ext_t`, `FromC`/`ToC` |
 | `zbm_zcl_rel_humidity.hpp` | `rel_humid_basic_t`, `rel_humid_t`, `rel_humid_ext_t`, `FromRelH`/`ToRelH` |
 | `zbm_zcl_co2.hpp` | `co2_basic_t`, `co2_t`, `co2_ext_t` |
