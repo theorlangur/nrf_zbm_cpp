@@ -529,8 +529,11 @@ namespace zbm
         constexpr auto i = cluster_desc_t::g_ClusterA;
         constexpr auto unique_check = check_unique_cluster(^^typename cluster_desc_t::cluster_data_type_t, i, addHandlingDepth);
         static_assert(unique_check.result, unique_check.message);
-        if constexpr (i.pre_init)
-            i.pre_init();
+        constexpr auto pre_init = i.pre_init;
+        constexpr zb_uint16_t cluster_id = i.id;
+        constexpr zb_uint8_t cluster_role = static_cast<zb_uint8_t>(i.role);
+        if constexpr (pre_init)
+            pre_init();
 
         zb_zcl_cluster_check_value_t check_val = nullptr;
         zb_zcl_cluster_write_attr_hook_t write_hook = nullptr;
@@ -558,7 +561,7 @@ namespace zbm
 
         if (check_val || write_hook || cmd_handler)
         {
-            zb_ret_t ret = zb_zcl_add_cluster_handlers(i.id, (uint8_t)i.role
+            zb_ret_t ret = zb_zcl_add_cluster_handlers(cluster_id, cluster_role
                     , check_val /*cluster_check_value*/
                     , write_hook /*cluster_write_attr_hook*/
                     , cmd_handler /*cluster_handler*/
@@ -568,7 +571,7 @@ namespace zbm
                 if constexpr (addHandlingDepth > 0)
                 {
                     constexpr auto kNeeds = cluster_desc_t::get_handling_needs();
-                    auto *pSlot = g_AdditionalClusterHandlers<i.id, kNeeds, addHandlingDepth>.add();
+                    auto *pSlot = g_AdditionalClusterHandlers<cluster_id, kNeeds, addHandlingDepth>.add();
                     if (pSlot)
                     {
                         pSlot->ep = ep;
