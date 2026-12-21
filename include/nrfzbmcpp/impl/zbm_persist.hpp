@@ -520,7 +520,7 @@ namespace zbm
             return v;
         }
 
-        //image layout: [version byte][member images in declaration order]
+        //image layout: [version byte][member images in declaration order][0..3 zero pad]
         template<nvram_dataset_t D>
         static constexpr size_t image_size()
         {
@@ -529,6 +529,16 @@ namespace zbm
                 if constexpr (m.dataset == D)
                     sz += m.image_size;
             return sz;
+        }
+
+        //ZBOSS OSIF (zb_osif_nvram_write) rejects writes shorter than 4 bytes;
+        //when size_cb() is not a multiple of 4, ZBOSS tries to write 1..3 bytes
+        //of trailing padding after write_cb() returns, causing zb_assert.
+        //Pad the NVRAM dataset image up to a 4-byte multiple (always >= 4).
+        template<nvram_dataset_t D>
+        static constexpr size_t aligned_image_size()
+        {
+            return (image_size<D>() + 3u) & ~size_t{3u};
         }
 
         template<nvram_dataset_t D>
@@ -566,19 +576,19 @@ namespace zbm
         template<nvram_dataset_t D>
         static void read_cb(zb_uint8_t page, zb_uint32_t pos, zb_uint16_t len)
         {
-            constexpr size_t sz = image_size<D>();
-            uint8_t buf[sz];
+            constexpr size_t sz = aligned_image_size<D>();
+            alignas(4) uint8_t buf[sz]{};
             zb_uint16_t n = (len < sz) ? len : (zb_uint16_t)sz;
             if (n > 0 && zb_nvram_read_data(page, pos, buf, n) == RET_OK)
-                deserialize<D>(buf, len);
+                deserialize<D>(buf, n);
             //on any failure the compiled-in defaults are kept
         }
 
         template<nvram_dataset_t D>
         static zb_ret_t write_cb(zb_uint8_t page, zb_uint32_t pos)
         {
-            constexpr size_t sz = image_size<D>();
-            uint8_t buf[sz];
+            constexpr size_t sz = aligned_image_size<D>();
+            alignas(4) uint8_t buf[sz]{};
             serialize<D>(buf);
             return zb_nvram_write_data(page, pos, buf, (zb_uint16_t)sz);
         }
@@ -586,7 +596,7 @@ namespace zbm
         template<nvram_dataset_t D>
         static zb_uint16_t size_cb()
         {
-            return (zb_uint16_t)image_size<D>();
+            return (zb_uint16_t)aligned_image_size<D>();
         }
 
         //explicit save request: must be issued from the ZBOSS thread context

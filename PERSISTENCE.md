@@ -92,19 +92,25 @@ One dataset image (what `zb_nvram_write_dataset` hands to the registered
 write callback):
 
 ```
-[version byte][member images in declaration order]
+[version byte][member images in declaration order][0..3 zero-padding bytes]
 ```
 
 - `version` is the single byte stored before the image; it must agree on all
   members of the dataset (`verify_persisted_members`, compile-time).
+- **4-byte alignment padding**: the image size reported to ZBOSS (`size_cb`)
+  is rounded up to a 4-byte multiple (always >= 4), and trailing padding bytes
+  are zero-filled on write. ZBOSS OSIF (`zb_osif_nvram_write`) rejects writes
+  shorter than 4 bytes, so leaving `size_cb()` unaligned causes ZBOSS to assert
+  when writing the 1–3 byte alignment tail after `write_cb()` returns.
 - **Read path**: if the stored data is truncated/empty or the version byte
   does not match the compiled-in version, the read callback keeps the
   compiled-in defaults (the device-context initializers). There is no
   migration machinery — bump `version` whenever the set/layout of the
   dataset's members changes and decide in the read callback's absence of data
-  whether defaults are acceptable.
+  whether defaults are acceptable. Trailing zero padding bytes are ignored.
 - **Write path**: `serialize` lays out the current member values after the
-  version byte; `write_cb` passes the image to `zb_nvram_write_data`.
+  version byte into a zero-initialized, 4-byte-aligned buffer of the padded
+  size; `write_cb` passes the full padded image to `zb_nvram_write_data`.
 
 ## 5. Public API
 
