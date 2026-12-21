@@ -235,8 +235,8 @@ namespace zbm
             inline static cmd_id_t g_cmd_num = 0;
             static constexpr size_t kPreAllocatedOutBuffersCount = kCmdQueueSize + (size_t)epa.read_attribute_support/*1 additional reserved for reading attribute requests*/;
             static constexpr size_t kMaxReadAttributeRequests = (size_t)epa.read_attribute_support;
-            static constexpr size_t kUserReadAttributeCallbackSize = sizeof(void*) * 3;
-            static constexpr size_t kInternalReadAttributeCallbackSize = kUserReadAttributeCallbackSize + sizeof(void*);
+            static constexpr size_t kUserReadAttributeCallbackSize = sizeof(void*) * 2;
+            static constexpr size_t kInternalReadAttributeCallbackSize = kUserReadAttributeCallbackSize + sizeof(void*) * 2;
 
             //static_assert(kCmdMaxArgsSize <= kMaxAllowedArgumentSize, "Too much data for command arguments");
 
@@ -344,12 +344,11 @@ namespace zbm
             template<std::meta::info attribute_refl, class A>
             zb_zcl_status_t set_checked(A &&arg) { return [:inject_attribute_type<attribute_refl, true>():](std::forward<A>(arg)); }
 
-
             /**********************************************************************/
             /* Reading attributes                                                 */
             /**********************************************************************/
             template<std::meta::info... attribute_refls, class CallbackType>
-            zb_zcl_status_t read(CallbackType cb) { 
+            zb_zcl_status_t read(short_addr_t a, CallbackType cb) { 
                 static_assert(sizeof...(attribute_refls), "Specify attributes to read");
                 static_assert(sizeof...(attribute_refls) && epa.read_attribute_support, "For Endpoint 'read_attribute_support' is not enabled");
                 
@@ -357,10 +356,38 @@ namespace zbm
                 static_assert(all_attributes_from_same_cluster<attribute_refls...>(), "All attributes must belong to the same cluster");
 
                 //2. verify attributes belong to the opposite type of cluster (server vs client) that exists in this endpoint
-                static_assert(has_counterpart_cluster(attribute_refls...[0]), "This endpoint doesn't have a proper counterpart cluster (server or client)");
+                constexpr auto const_cluster_a = has_counterpart_cluster(attribute_refls...[0]);
+                static_assert(const_cluster_a, "This endpoint doesn't have a proper counterpart cluster (server or client)");
 
                 //3. form request
+                auto req_slot = find_free_read_attribute_request_slot();
+                if (!req_slot)
+                    return ZB_ZCL_STATUS_FAIL;
 
+                zb_bufid_t b = g_PreAllocBufs.allocate();
+                if (b == ZB_BUF_INVALID)
+                    return ZB_ZCL_STATUS_FAIL;
+
+                auto &r = *req_slot;
+                uint16_t cluster_id = (*const_cluster_a).id;
+                role_t cluster_role = (*const_cluster_a).role;
+
+                r.cluster_id = cluster_id;
+                r.expected_direction = cluster_role == role_t::Client ? frame_direction_t::ToClient : frame_direction_t::ToServer;
+                r.internal_callback = read_attributes_response_handler_helper<attribute_refls...>{cb};
+
+                //issued_cmd_t *pIssued = find_free_issued_cmd_entry();
+                //ZB_ASSERT(pIssued);//size of issued array and pre-allocated are the same
+                //auto kTimeout = cfg.timeout_ms == kCmdTimeoutDefault ? cmd_a.timeout_ms : cfg.timeout_ms;
+
+                //cmd_out_a cmd_a;
+                //cmd_a.id = ZB_ZCL_CMD_READ_ATTRIB;
+                //zb_ret_t ret = send_cmd_raw<Args...>(b, on_send_cmd_cb, cmd_a, cluster_a, {.addr_short = a.short_addr}, addr_mode_t::Dst16EP, a.ep, epa.ep, false/*response*//*, std::forward<Args>(args)... TODO: serialize attributes*/);
+                //if (RET_OK != ret)
+                //{
+                //    g_PreAllocBufs.deallocate(b);
+                //    return std::nullopt;
+                //}
                 //4. start timeout timer
                 
                 //5. invoke on receive
@@ -490,12 +517,12 @@ namespace zbm
                 return ((std::meta::parent_of(attribute_refls) == p) && ...);
             }
 
-            static consteval bool has_counterpart_cluster(std::meta::info attr_refl)
+            static consteval std::optional<cluster_a> has_counterpart_cluster(std::meta::info attr_refl)
             {
                 auto requested_cluster_ref = std::meta::parent_of(attr_refl);
                 auto req_ca_opt = get_cluster_annotation(requested_cluster_ref);
                 if (!req_ca_opt)
-                    return false;
+                    return std::nullopt;
                 auto requested_cluster_id = (*req_ca_opt).id;
                 auto requested_role = (*req_ca_opt).role;
 
@@ -510,10 +537,10 @@ namespace zbm
                     if constexpr (ca_opt)
                     {
                         if (((*ca_opt).id == requested_cluster_id) && ((*ca_opt).role != requested_role))
-                            return true;
+                            return ca_opt;
                     }
                 }
-                return false;
+                return std::nullopt;
             }
 
             template<send_cmd_config_t cfg, class... Args>
@@ -555,7 +582,7 @@ namespace zbm
             struct typed_read_attribute_callback_signature_helper
             {
                 //expected 'shape' of user's callback, NB!: std::optional, not plain reference
-                using callback_t = zbm::tools::fixed_function_t<kUserReadAttributeCallbackSize,void(std::optional<ArgsT> const&...)>;
+                using callback_t = zbm::tools::fixed_function_t<kUserReadAttributeCallbackSize,void(std::expected<void,zb_ret_t> err, std::optional<ArgsT> const&...)>;
             };
 
             template<std::meta::info... attribute_refls>
@@ -580,6 +607,11 @@ namespace zbm
                 using cb_t = typename [:get_read_attribute_callback_type<attribute_refls...>():];
                 using tuple_t = typename [:get_read_attribute_tuple_storage_type<attribute_refls...>():];
 
+                //data:
+                cb_t cb;
+
+                //functions:
+
                 template<size_t StorageIdx, std::meta::info attribute_refl>
                 static bool try_store_attr(uint16_t attr_id, uint8_t received_type, std::span<const uint8_t> value, tuple_t &storage)
                 {
@@ -603,18 +635,17 @@ namespace zbm
 
                 static void decode_into_slot(uint16_t attr_id, uint8_t received_type, std::span<const uint8_t> value, tuple_t &storage)
                 {
-                    return [&]<size_t...Idxs>(std::index_sequence<Idxs...>)
+                    [&]<size_t...Idxs>(std::index_sequence<Idxs...>)
                     {
-                        return (try_store_attr<Idxs, attribute_refls>() || ...);
+                        return (try_store_attr<Idxs, attribute_refls>(attr_id, received_type, value, storage) || ...);
                     }(std::make_index_sequence<std::tuple_size_v<tuple_t>>());
                 }
 
-                cb_t cb;
                 zb_uint8_t operator()(zb_bufid_t bufid, int request_idx)
                 {
                     tuple_t args_local_storage;//this is where arguments for calling 'cb' go, decoded from bufid (correct type alignment and stuff...)
                     {
-                        buf_ptr_t buf(bufid);
+                        buf_ptr_t buf{bufid};
                         std::span<const std::uint8_t> payload = buf.const_view();
                         while(payload.size() >= 3)
                         {
@@ -631,7 +662,7 @@ namespace zbm
                             if (payload.empty()) break;
                             uint8_t type = payload[0];
                             payload = payload.subspan(1);
-                            auto type_size = zb_zcl_get_attribute_size(type, payload.data());
+                            auto type_size = zb_zcl_get_attribute_size(type, (uint8_t*)payload.data());
                             if (!type_size || type_size > payload.size()) break;
 
                             auto value_bytes = payload.first(type_size);
@@ -645,7 +676,7 @@ namespace zbm
                     //invoke callback
                     [&]<size_t... Idxs>(std::index_sequence<Idxs...>)
                     {
-                        cb(std::get<Idxs>(args_local_storage)...);
+                        cb({}, std::get<Idxs>(args_local_storage)...);
                     }(std::make_index_sequence<std::tuple_size_v<tuple_t>>());
                     return ZB_TRUE;
                 }
@@ -669,6 +700,17 @@ namespace zbm
                     expected_direction = direction;
                 }
             };
+
+            static std::optional<read_attr_req_t&> find_free_read_attribute_request_slot()
+            {
+                for(size_t i = 0; i < kMaxReadAttributeRequests; ++i)
+                {
+                    if (g_IssuedAttributeReads[i].is_free())
+                        return g_IssuedAttributeReads[i];
+                }
+                return std::nullopt;
+            }
+
             [[no_unique_address]]inline static std::array<read_attr_req_t, kMaxReadAttributeRequests> g_IssuedAttributeReads;
 
             static zb_uint8_t ep_zb_device_handler(zb_bufid_t bufid)
@@ -681,7 +723,7 @@ namespace zbm
                 if (cmd_info->cmd_id != ZB_ZCL_CMD_READ_ATTRIB_RESP || !cmd_info->is_common_command)
                     return ZB_FALSE;//so far only read attribute responses can have special handling
 
-                for(int i = 0; i < kMaxReadAttributeRequests; ++i)
+                for(size_t i = 0; i < kMaxReadAttributeRequests; ++i)
                 {
                     auto &req = g_IssuedAttributeReads[i];
                     if ((req.cluster_id == cmd_info->cluster_id) && (cmd_info->cmd_direction == (uint8_t)req.expected_direction))
