@@ -286,7 +286,7 @@ namespace zbm
                 {
                     if (cmd.buf == buf)
                     {
-                        zb_schedule_alarm_cancel(on_send_cmd_timeout, buf, nullptr);
+                        zigbee_schedule_alarm_cancel(on_send_cmd_timeout, buf);
                         zb_zcl_command_send_status_t *cmd_send_status = buf ? ZB_BUF_GET_PARAM(buf, zb_zcl_command_send_status_t) : nullptr;
                         g_PreAllocBufs.deallocate(cmd.buf);//cmd_send_status memory is still valid
                         cmd.buf = ZB_BUF_INVALID;
@@ -387,10 +387,6 @@ namespace zbm
                 r.expected_direction = cluster_role == role_t::Client ? frame_direction_t::ToClient : frame_direction_t::ToServer;
                 r.internal_callback = read_attributes_response_handler_helper<attribute_refls...>{cb};
 
-                //issued_cmd_t *pIssued = find_free_issued_cmd_entry();
-                //ZB_ASSERT(pIssued);//size of issued array and pre-allocated are the same
-                //auto kTimeout = cfg.timeout_ms == kCmdTimeoutDefault ? cmd_a.timeout_ms : cfg.timeout_ms;
-
                 cmd_out_a cmd_a;
                 cmd_a.id = ZB_ZCL_CMD_READ_ATTRIB;
                 zb_ret_t ret = send_cmd_raw(b, on_send_read_attr_cb, cmd_a, c_a, {.addr_short = a.short_addr}, addr_mode_t::Dst16EP, a.ep, epa.ep, false/*response*/, get_attribute_id<attribute_refls>()...);
@@ -404,11 +400,11 @@ namespace zbm
                 //4. start timeout timer
                 if (zigbee_schedule_alarm(on_send_read_attr_timeout, b, ZB_MILLISECONDS_TO_BEACON_INTERVAL(cfg.timeout)) != RET_OK)
                 {
-                    g_PreAllocBufs.deallocate(b);
+                    //b is in ownership of ZBOSS
+                    //g_PreAllocBufs.deallocate(b);
                     return ZB_ZCL_STATUS_FAIL;
                 }
                 
-                //5. invoke on receive
                 return ZB_ZCL_STATUS_SUCCESS;
             }
 
@@ -596,11 +592,12 @@ namespace zbm
                 return g_cmd_num++;
             }
 
+            using read_attr_error_t = std::expected<void,zb_ret_t>;
             template<class... ArgsT>
             struct typed_read_attribute_callback_signature_helper
             {
                 //expected 'shape' of user's callback, NB!: std::optional, not plain reference
-                using callback_t = zbm::tools::fixed_function_t<kUserReadAttributeCallbackSize,void(std::expected<void,zb_ret_t> err, std::optional<ArgsT> const&...)>;
+                using callback_t = zbm::tools::fixed_function_t<kUserReadAttributeCallbackSize,void(read_attr_error_t err, std::optional<ArgsT> const&...)>;
             };
 
             template<std::meta::info... attribute_refls>
@@ -618,6 +615,9 @@ namespace zbm
                 };
                 return std::meta::substitute(^^std::tuple, {make_optional(attribute_refls)...});
             }
+
+            template<std::meta::info a_refl>
+            consteval static auto get_optional_nullopt() { return std::nullopt; }
 
             template<std::meta::info... attribute_refls>
             struct read_attributes_response_handler_helper
@@ -659,8 +659,14 @@ namespace zbm
                     }(std::make_index_sequence<std::tuple_size_v<tuple_t>>());
                 }
 
-                zb_uint8_t operator()(zb_bufid_t bufid, int request_idx)
+                zb_uint8_t operator()(zb_bufid_t bufid, int request_idx, read_attr_error_t err)
                 {
+                    if (!err)
+                    {
+                        cb(err, get_optional_nullopt<attribute_refls>()...);
+                        return ZB_TRUE;
+                    }
+
                     tuple_t args_local_storage;//this is where arguments for calling 'cb' go, decoded from bufid (correct type alignment and stuff...)
                     {
                         buf_ptr_t buf{bufid};
@@ -702,7 +708,7 @@ namespace zbm
 
             struct read_attr_req_t
             {
-                using generic_read_cb_t = zbm::tools::fixed_function_t<kInternalReadAttributeCallbackSize, zb_uint8_t(zb_uint8_t param, int request_idx)>;
+                using generic_read_cb_t = zbm::tools::fixed_function_t<kInternalReadAttributeCallbackSize, zb_uint8_t(zb_uint8_t param, int request_idx, read_attr_error_t err)>;
 
                 generic_read_cb_t internal_callback;
                 uint16_t cluster_id;
@@ -748,7 +754,7 @@ namespace zbm
                     if ((req.cluster_id == cmd_info->cluster_id) && (cmd_info->cmd_direction == (uint8_t)req.expected_direction))
                     {
                         req.free();//so that it could be re-used in the callback if needed
-                        return req.internal_callback(bufid, i);
+                        return req.internal_callback(bufid, i, {});
                     }
                 }
                 return ZB_FALSE;//default processing
@@ -756,14 +762,38 @@ namespace zbm
 
             static void on_send_read_attr_cb(zb_uint8_t buf)
             {
-                //TODO: implement me
-                //return buffer to prealloc
+                for(size_t i = 0; i < kMaxReadAttributeRequests; ++i)
+                {
+                    auto &req = g_IssuedAttributeReads[i];
+                    if (req.buf == buf)
+                    {
+                        zigbee_schedule_alarm_cancel(on_send_read_attr_timeout, buf);
+                        zb_zcl_command_send_status_t *req_send_status = buf ? ZB_BUF_GET_PARAM(buf, zb_zcl_command_send_status_t) : nullptr;
+                        g_PreAllocBufs.deallocate(req.buf);
+                        req.buf = ZB_BUF_INVALID;
+                        if (req_send_status->status != RET_OK)
+                            req.internal_callback(ZB_BUF_INVALID, (int)i, std::unexpected(req_send_status->status));
+                        return;
+                    }
+                }
+                g_PreAllocBufs.deallocate(buf);
             }
 
             static void on_send_read_attr_timeout(zb_bufid_t buf)
             {
-                //TODO: implement me
-                //return buffer to prealloc
+                for(size_t i = 0; i < kMaxReadAttributeRequests; ++i)
+                {
+                    auto &req = g_IssuedAttributeReads[i];
+                    if (req.buf == buf)
+                    {
+                        //cannot deallocate, buffer is still owned by ZBOSS
+                        //g_PreAllocBufs.deallocate(cmd.buf);
+                        req.buf = ZB_BUF_INVALID;
+                        req.internal_callback(ZB_BUF_INVALID, (int)i, std::unexpected(RET_TIMEOUT));
+                        return;
+                    }
+                }
+                ZB_ASSERT(false);
             }
 
             public:
