@@ -98,7 +98,7 @@ namespace zbm
         zb_uint16_t dev_id;
         zb_uint8_t dev_ver;
         uint8_t cmd_queue_depth = 2;//0 - auto
-        bool read_attribute_support = false;
+        uint8_t read_attribute_support = 0;
         uint16_t profile_id = ZB_AF_HA_PROFILE_ID;
     };
 

@@ -383,13 +383,12 @@ namespace zbm
                 uint16_t cluster_id = c_a.id;
                 role_t cluster_role = c_a.role;
 
-                r.cluster_id = cluster_id;
-                r.expected_direction = cluster_role == role_t::Client ? frame_direction_t::ToClient : frame_direction_t::ToServer;
+                r.allocate_for(cluster_id, cluster_role == role_t::Client ? frame_direction_t::ToClient : frame_direction_t::ToServer);
                 r.internal_callback = read_attributes_response_handler_helper<attribute_refls...>{cb};
 
                 cmd_out_a cmd_a;
                 cmd_a.id = ZB_ZCL_CMD_READ_ATTRIB;
-                zb_ret_t ret = send_cmd_raw(b, on_send_read_attr_cb, cmd_a, c_a, addr, mode, dst_ep, epa.ep, false/*response*/, get_attribute_id<attribute_refls>()...);
+                zb_ret_t ret = send_cmd_raw(b, on_send_read_attr_cb, cmd_a, c_a, addr, mode, dst_ep, epa.ep, true/*response*/, false/*cluster specific*/, get_attribute_id<attribute_refls>()...);
                 if (RET_OK != ret)
                 {
                     g_PreAllocBufs.deallocate(b);
@@ -398,11 +397,15 @@ namespace zbm
                 r.buf = b;
 
                 //4. start timeout timer
-                if (zigbee_schedule_alarm(on_send_read_attr_timeout, b, ZB_MILLISECONDS_TO_BEACON_INTERVAL(cfg.timeout)) != RET_OK)
+                if constexpr (cfg.timeout)
                 {
-                    //b is in ownership of ZBOSS
-                    //g_PreAllocBufs.deallocate(b);
-                    return ZB_ZCL_STATUS_FAIL;
+                    if (zigbee_schedule_alarm(on_send_read_attr_timeout, b, ZB_MILLISECONDS_TO_BEACON_INTERVAL(cfg.timeout)) != RET_OK)
+                    {
+                        //b is in ownership of ZBOSS
+                        //g_PreAllocBufs.deallocate(b);
+                        return ZB_ZCL_STATUS_FAIL;
+                    }
+                    r.timeout_buf = b;
                 }
                 
                 return ZB_ZCL_STATUS_SUCCESS;
@@ -583,7 +586,7 @@ namespace zbm
 
                 auto kTimeout = cfg.timeout_ms == kCmdTimeoutDefault ? cmd_a.timeout_ms : cfg.timeout_ms;
 
-                zb_ret_t ret = send_cmd_raw<Args...>(b, on_send_cmd_cb, cmd_a, clust_a, addr, mode, dst_ep, epa.ep, cfg.response, std::forward<Args>(args)...);
+                zb_ret_t ret = send_cmd_raw<Args...>(b, on_send_cmd_cb, cmd_a, clust_a, addr, mode, dst_ep, epa.ep, cfg.response, true, std::forward<Args>(args)...);
                 if (RET_OK != ret)
                 {
                     g_PreAllocBufs.deallocate(b);
@@ -725,11 +728,16 @@ namespace zbm
                 using generic_read_cb_t = zbm::tools::fixed_function_t<kInternalReadAttributeCallbackSize, zb_uint8_t(zb_uint8_t param, int request_idx, read_attr_error_t err)>;
 
                 generic_read_cb_t internal_callback;
-                uint16_t cluster_id;
+                uint16_t cluster_id = 0xFFFF;
                 frame_direction_t expected_direction;
                 zb_bufid_t buf = ZB_BUF_INVALID;
+                zb_bufid_t timeout_buf = ZB_BUF_INVALID;
 
-                void free() { cluster_id = 0xFFFF; }
+                void free() { 
+                    cluster_id = 0xFFFF; 
+                    if (timeout_buf != ZB_BUF_INVALID)
+                        zigbee_schedule_alarm_cancel(on_send_read_attr_timeout, timeout_buf);
+                }
                 bool is_free() const { return cluster_id == 0xFFFF; }
 
                 void allocate_for(uint16_t _cluster_id, frame_direction_t direction)
@@ -767,8 +775,9 @@ namespace zbm
                     auto &req = g_IssuedAttributeReads[i];
                     if ((req.cluster_id == cmd_info->cluster_id) && (cmd_info->cmd_direction == (uint8_t)req.expected_direction))
                     {
+                        auto cb = std::move(req.internal_callback);
                         req.free();//so that it could be re-used in the callback if needed
-                        return req.internal_callback(bufid, i, {});
+                        return cb(bufid, i, {});
                     }
                 }
                 return ZB_FALSE;//default processing
@@ -781,12 +790,15 @@ namespace zbm
                     auto &req = g_IssuedAttributeReads[i];
                     if (req.buf == buf)
                     {
-                        zigbee_schedule_alarm_cancel(on_send_read_attr_timeout, buf);
                         zb_zcl_command_send_status_t *req_send_status = buf ? ZB_BUF_GET_PARAM(buf, zb_zcl_command_send_status_t) : nullptr;
                         g_PreAllocBufs.deallocate(req.buf);
                         req.buf = ZB_BUF_INVALID;
                         if (req_send_status->status != RET_OK)
-                            req.internal_callback(ZB_BUF_INVALID, (int)i, std::unexpected(req_send_status->status));
+                        {
+                            auto cb = std::move(req.internal_callback);
+                            req.free();
+                            cb(ZB_BUF_INVALID, (int)i, std::unexpected(req_send_status->status));
+                        }
                         return;
                     }
                 }
@@ -802,7 +814,7 @@ namespace zbm
                     {
                         //cannot deallocate, buffer is still owned by ZBOSS
                         //g_PreAllocBufs.deallocate(cmd.buf);
-                        req.buf = ZB_BUF_INVALID;
+                        req.timeout_buf = req.buf = ZB_BUF_INVALID;
                         req.internal_callback(ZB_BUF_INVALID, (int)i, std::unexpected(RET_TIMEOUT));
                         return;
                     }
