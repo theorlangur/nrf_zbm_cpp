@@ -64,6 +64,7 @@ namespace zbm
     concept is_zb_addr_type_c = requires{ typename C::addr_tag; };
 
 
+    //TODO: separate control for APS-ack
     template<class... Args>
     zb_ret_t send_cmd_raw(zb_bufid_t b, zb_callback_t cb, cmd_out_a cmd_a, cluster_rt_a clust_a, const zb_addr_u &addr, addr_mode_t mode, uint8_t dst_ep, uint8_t src_ep, bool response, bool cluster_specific, Args&&...args)
     {

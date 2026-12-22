@@ -139,9 +139,6 @@ namespace zbm{
                 *((typename v_table_type::Sig*)m_Storage) = pF;
             }
 
-            template<class T>
-            struct what;
-
             template<class F>
             constexpr fixed_function_t(F &&f):
                 m_pTable(GetVTableFor<F>())
@@ -150,7 +147,6 @@ namespace zbm{
                 using F_deref_t = std::remove_cvref_t<F>;
                 static_assert(alignof(F_deref_t) <= alignof(void*));
                 static_assert(sizeof(F_deref_t) <= Sz);
-                //what<F_deref_t> xxx;
                 static_assert(std::is_move_constructible_v<F_deref_t>);
                 m_pTable->m_Move(m_Storage, &f);
             }
@@ -159,14 +155,26 @@ namespace zbm{
                 m_pTable(src.m_pTable)
                 ,m_pInvoker(src.m_pInvoker)
             {
-                m_pTable->m_Copy(m_Storage, src.m_Storage);
+                if (m_pTable->m_Copy)
+                    m_pTable->m_Copy(m_Storage, src.m_Storage);
+                else
+                {
+                    m_pTable = nullptr;
+                    m_pInvoker = nullptr;
+                }
             }
 
             fixed_function_t(fixed_function_t &&src):
                 m_pTable(src.m_pTable)
                 ,m_pInvoker(src.m_pInvoker)
             {
-                m_pTable->m_Move(m_Storage, std::move(src.m_Storage));
+                if (m_pTable->m_Move)
+                    m_pTable->m_Move(m_Storage, std::move(src.m_Storage));
+                else
+                {
+                    m_pTable = nullptr;
+                    m_pInvoker = nullptr;
+                }
             }
 
             fixed_function_t& operator=(const fixed_function_t &src)
