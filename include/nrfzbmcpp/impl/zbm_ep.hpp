@@ -49,6 +49,12 @@ namespace zbm
         return default_depth;
     }
 
+    template<std::meta::info attribute_refl>
+    consteval uint16_t get_attribute_id()
+    {
+        return get_attribute_annotation(attribute_refl).id;
+    }
+
     template<ep_base_cfg_t cfg, uint8_t ep_id, std::meta::info ep_mem_decl>
     struct ep_base_t
     {
@@ -347,7 +353,11 @@ namespace zbm
             /**********************************************************************/
             /* Reading attributes                                                 */
             /**********************************************************************/
-            template<std::meta::info... attribute_refls, class CallbackType>
+            struct read_attr_cfg_t
+            {
+                uint32_t timeout = 0;//unlimited
+            };
+            template<read_attr_cfg_t cfg, std::meta::info... attribute_refls, class CallbackType>
             zb_zcl_status_t read(short_addr_t a, CallbackType cb) { 
                 static_assert(sizeof...(attribute_refls), "Specify attributes to read");
                 static_assert(sizeof...(attribute_refls) && epa.read_attribute_support, "For Endpoint 'read_attribute_support' is not enabled");
@@ -369,8 +379,9 @@ namespace zbm
                     return ZB_ZCL_STATUS_FAIL;
 
                 auto &r = *req_slot;
-                uint16_t cluster_id = (*const_cluster_a).id;
-                role_t cluster_role = (*const_cluster_a).role;
+                cluster_rt_a c_a(*const_cluster_a);
+                uint16_t cluster_id = c_a.id;
+                role_t cluster_role = c_a.role;
 
                 r.cluster_id = cluster_id;
                 r.expected_direction = cluster_role == role_t::Client ? frame_direction_t::ToClient : frame_direction_t::ToServer;
@@ -380,18 +391,25 @@ namespace zbm
                 //ZB_ASSERT(pIssued);//size of issued array and pre-allocated are the same
                 //auto kTimeout = cfg.timeout_ms == kCmdTimeoutDefault ? cmd_a.timeout_ms : cfg.timeout_ms;
 
-                //cmd_out_a cmd_a;
-                //cmd_a.id = ZB_ZCL_CMD_READ_ATTRIB;
-                //zb_ret_t ret = send_cmd_raw<Args...>(b, on_send_cmd_cb, cmd_a, cluster_a, {.addr_short = a.short_addr}, addr_mode_t::Dst16EP, a.ep, epa.ep, false/*response*//*, std::forward<Args>(args)... TODO: serialize attributes*/);
-                //if (RET_OK != ret)
-                //{
-                //    g_PreAllocBufs.deallocate(b);
-                //    return std::nullopt;
-                //}
+                cmd_out_a cmd_a;
+                cmd_a.id = ZB_ZCL_CMD_READ_ATTRIB;
+                zb_ret_t ret = send_cmd_raw(b, on_send_read_attr_cb, cmd_a, c_a, {.addr_short = a.short_addr}, addr_mode_t::Dst16EP, a.ep, epa.ep, false/*response*/, get_attribute_id<attribute_refls>()...);
+                if (RET_OK != ret)
+                {
+                    g_PreAllocBufs.deallocate(b);
+                    return ZB_ZCL_STATUS_FAIL;
+                }
+                r.buf = b;
+
                 //4. start timeout timer
+                if (zigbee_schedule_alarm(on_send_read_attr_timeout, b, ZB_MILLISECONDS_TO_BEACON_INTERVAL(cfg.timeout)) != RET_OK)
+                {
+                    g_PreAllocBufs.deallocate(b);
+                    return ZB_ZCL_STATUS_FAIL;
+                }
                 
                 //5. invoke on receive
-                return {};
+                return ZB_ZCL_STATUS_SUCCESS;
             }
 
             /**********************************************************************/
@@ -567,7 +585,7 @@ namespace zbm
                     pIssued->buf = b;
                     pIssued->cb = cfg.cb;
                     pIssued->cmd_id = g_cmd_num;
-                    if (zb_schedule_app_alarm(on_send_cmd_timeout, b, ZB_MILLISECONDS_TO_BEACON_INTERVAL(kTimeout)) != RET_OK)
+                    if (zigbee_schedule_alarm(on_send_cmd_timeout, b, ZB_MILLISECONDS_TO_BEACON_INTERVAL(kTimeout)) != RET_OK)
                     {
                         pIssued->buf = ZB_BUF_INVALID;
                         g_PreAllocBufs.deallocate(b);
@@ -689,6 +707,7 @@ namespace zbm
                 generic_read_cb_t internal_callback;
                 uint16_t cluster_id;
                 frame_direction_t expected_direction;
+                zb_bufid_t buf = ZB_BUF_INVALID;
 
                 void free() { cluster_id = 0xFFFF; }
                 bool is_free() const { return cluster_id == 0xFFFF; }
@@ -733,6 +752,18 @@ namespace zbm
                     }
                 }
                 return ZB_FALSE;//default processing
+            }
+
+            static void on_send_read_attr_cb(zb_uint8_t buf)
+            {
+                //TODO: implement me
+                //return buffer to prealloc
+            }
+
+            static void on_send_read_attr_timeout(zb_bufid_t buf)
+            {
+                //TODO: implement me
+                //return buffer to prealloc
             }
 
             public:
