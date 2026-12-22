@@ -358,7 +358,7 @@ namespace zbm
                 uint32_t timeout = 0;//unlimited
             };
             template<read_attr_cfg_t cfg, std::meta::info... attribute_refls, class CallbackType>
-            zb_zcl_status_t read(short_addr_t a, CallbackType cb) { 
+            zb_zcl_status_t read_impl(zb_addr_u addr, addr_mode_t mode, uint8_t dst_ep, CallbackType cb) { 
                 static_assert(sizeof...(attribute_refls), "Specify attributes to read");
                 static_assert(sizeof...(attribute_refls) && epa.read_attribute_support, "For Endpoint 'read_attribute_support' is not enabled");
                 
@@ -389,7 +389,7 @@ namespace zbm
 
                 cmd_out_a cmd_a;
                 cmd_a.id = ZB_ZCL_CMD_READ_ATTRIB;
-                zb_ret_t ret = send_cmd_raw(b, on_send_read_attr_cb, cmd_a, c_a, {.addr_short = a.short_addr}, addr_mode_t::Dst16EP, a.ep, epa.ep, false/*response*/, get_attribute_id<attribute_refls>()...);
+                zb_ret_t ret = send_cmd_raw(b, on_send_read_attr_cb, cmd_a, c_a, addr, mode, dst_ep, epa.ep, false/*response*/, get_attribute_id<attribute_refls>()...);
                 if (RET_OK != ret)
                 {
                     g_PreAllocBufs.deallocate(b);
@@ -406,6 +406,20 @@ namespace zbm
                 }
                 
                 return ZB_ZCL_STATUS_SUCCESS;
+            }
+
+            template<read_attr_cfg_t cfg, std::meta::info... attribute_refls, class CallbackType>
+            zb_zcl_status_t read(short_addr_t a, CallbackType &&cb) 
+            { 
+                return read_impl<cfg, attribute_refls...>(zb_addr_u{.addr_short = a.short_addr}, addr_mode_t::Dst16EP, a.ep, std::forward<CallbackType>(cb));
+            }
+
+            template<read_attr_cfg_t cfg, std::meta::info... attribute_refls, class CallbackType>
+            zb_zcl_status_t read(long_addr_t a, CallbackType &&cb) 
+            { 
+                zb_addr_u addr;
+                std::memcpy(addr.addr_long, a.long_addr, sizeof(a.long_addr));
+                return read_impl<cfg, attribute_refls...>(addr, addr_mode_t::Dst64EP, a.ep, std::forward<CallbackType>(cb));
             }
 
             /**********************************************************************/
