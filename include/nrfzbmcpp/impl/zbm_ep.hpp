@@ -642,7 +642,7 @@ namespace zbm
                     pIssued->buf = b;
                     pIssued->cb = cfg.cb;
                     pIssued->cmd_id = g_cmd_num;
-                    if (zigbee_schedule_alarm(on_send_cmd_timeout, b, ZB_MILLISECONDS_TO_BEACON_INTERVAL(kTimeout)) != RET_OK)
+                    if (kTimeout && zigbee_schedule_alarm(on_send_cmd_timeout, b, ZB_MILLISECONDS_TO_BEACON_INTERVAL(kTimeout)) != RET_OK)
                     {
                         pIssued->buf = ZB_BUF_INVALID;
                         return std::nullopt;
