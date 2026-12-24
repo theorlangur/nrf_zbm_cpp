@@ -572,7 +572,9 @@ namespace zbm
 
             void init()
             {
-                g_PreAllocBufs.init();
+                [[maybe_unused]]auto bufsAllocationFailures = g_PreAllocBufs.init();
+                ZB_ASSERT(bufsAllocationFailures == 0);
+
                 template for(constexpr auto m : std::define_static_array(std::meta::nonstatic_data_members_of(^^handlers_t, std::meta::access_context::current())))
                 {
                     if constexpr (cluster_handler_can_init<typename [:std::meta::type_of(m):]>)
