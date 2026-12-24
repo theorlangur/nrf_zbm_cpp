@@ -7,6 +7,7 @@
 #include "zbm_annotations.hpp"
 #include "zbm_cluster.hpp"
 #include "zbm_cmd.hpp"
+#include <bitset>
 
 
 namespace zbm
@@ -244,6 +245,7 @@ namespace zbm
             static constexpr size_t kUserReadAttributeCallbackSize = sizeof(void*) * 2;
             static constexpr size_t kInternalReadAttributeCallbackSize = kUserReadAttributeCallbackSize + sizeof(void*) * 2;
 
+            static_assert(kMaxReadAttributeRequests <= 16, "Don't support more than 16 simulatneous reads");
             //static_assert(kCmdMaxArgsSize <= kMaxAllowedArgumentSize, "Too much data for command arguments");
 
             struct issued_cmd_t
@@ -404,6 +406,15 @@ namespace zbm
                     g_PreAllocBufs.deallocate(b);
                     return ZB_ZCL_STATUS_FAIL;
                 }
+
+                bool all_good = false;
+                tools::scope_exit_t freeRequestOnFailure = [&]{
+                    if (!all_good)
+                    {
+                        r.bits.timeout_armed = false;
+                        r.free();
+                    }
+                };
                 r.buf = b;
                 r.dst_ep = dst_ep;
 
@@ -426,15 +437,15 @@ namespace zbm
                 //4. start timeout timer
                 if constexpr (cfg.timeout)
                 {
-                    r.bits.timeout_armed = true;
-                    if (zigbee_schedule_alarm(on_send_read_attr_timeout, r.timeout_id, ZB_MILLISECONDS_TO_BEACON_INTERVAL(cfg.timeout)) != RET_OK)
-                    {
-                        r.bits.timeout_armed = false;
-                        r.free();//command was sent but cannot create a an alarm - tough luck, read won't be processed then
+                    if (r.timeout_id == read_attr_req_t::kNoTimeout) //could not allocated timeout id
                         return ZB_ZCL_STATUS_FAIL;
-                    }
+
+                    r.bits.timeout_armed = true;
+                    if (zigbee_schedule_alarm(on_send_read_attr_timeout, r.timeout_id, ZB_MILLISECONDS_TO_BEACON_INTERVAL(cfg.timeout)) != RET_OK) //command was sent but cannot create a an alarm - tough luck, read won't be processed then
+                        return ZB_ZCL_STATUS_FAIL;
                 }
-                
+
+                all_good = true;
                 return ZB_ZCL_STATUS_SUCCESS;
             }
 
@@ -801,14 +812,27 @@ namespace zbm
             {
                 using generic_read_cb_t = zbm::tools::fixed_function_t<kInternalReadAttributeCallbackSize, zb_uint8_t(zb_uint8_t param, int request_idx, read_attr_error_t err)>;
 
-                inline static uint8_t g_timeout_id = 0;
+                inline static std::bitset<kMaxReadAttributeRequests> g_timeout_ids{};
                 static constexpr uint8_t kNoTimeout = ZB_ALARM_ANY_PARAM;
-                static uint8_t next_timeout_id()
+
+                static void free_timeout_id(uint8_t id)
                 {
-                    auto res = g_timeout_id++;
-                    while((res == ZB_ALARM_ANY_PARAM) || (res == ZB_ALARM_ALL_CB))
-                        res = g_timeout_id++;
-                    return res;
+                    if (id == kNoTimeout) return;
+                    ZB_ASSERT(g_timeout_ids.test(id));
+                    g_timeout_ids.reset(id);
+                }
+
+                static uint8_t get_timeout_id()
+                {
+                    for(uint8_t i = 0; i < kMaxReadAttributeRequests; ++i)
+                    {
+                        if (!g_timeout_ids.test(i))
+                        {
+                            g_timeout_ids.set(i);
+                            return i;
+                        }
+                    }
+                    return kNoTimeout;
                 }
 
                 generic_read_cb_t internal_callback;
@@ -833,6 +857,7 @@ namespace zbm
                     cluster_id = 0xFFFF; 
                     seq_num = ZB_ZDO_INVALID_TSN;
                     buf = ZB_BUF_INVALID;
+                    free_timeout_id(timeout_id);
                     timeout_id = kNoTimeout;
                     internal_callback = {};
                 }
@@ -843,7 +868,7 @@ namespace zbm
                     assert(is_free() && "Entry not free");
                     cluster_id = _cluster_id;
                     bits.expected_direction = direction;
-                    timeout_id = next_timeout_id();
+                    timeout_id = get_timeout_id();
                 }
             };
 
