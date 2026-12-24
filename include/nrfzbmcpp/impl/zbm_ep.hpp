@@ -388,7 +388,7 @@ namespace zbm
 
                 cmd_out_a cmd_a;
                 cmd_a.id = ZB_ZCL_CMD_READ_ATTRIB;
-                zb_ret_t ret = send_cmd_raw(b, on_send_read_attr_cb, cmd_a, c_a, addr, mode, dst_ep, epa.ep, true/*response*/, false/*cluster specific*/, get_attribute_id<attribute_refls>()...);
+                zb_ret_t ret = send_cmd_raw(b, on_send_read_attr_cb, cmd_a, c_a, addr, mode, dst_ep, epa.ep, send_cmd_raw_config_t{.default_response = false, .cluster_specific = false}, get_attribute_id<attribute_refls>()...);
                 if (RET_OK != ret)
                 {
                     g_PreAllocBufs.deallocate(b);
@@ -586,7 +586,7 @@ namespace zbm
 
                 auto kTimeout = cfg.timeout_ms == kCmdTimeoutDefault ? cmd_a.timeout_ms : cfg.timeout_ms;
 
-                zb_ret_t ret = send_cmd_raw<Args...>(b, on_send_cmd_cb, cmd_a, clust_a, addr, mode, dst_ep, epa.ep, cfg.response, true, std::forward<Args>(args)...);
+                zb_ret_t ret = send_cmd_raw<Args...>(b, on_send_cmd_cb, cmd_a, clust_a, addr, mode, dst_ep, epa.ep, send_cmd_raw_config_t{.default_response = cfg.response, .aps_ack = cfg.response}, std::forward<Args>(args)...);
                 if (RET_OK != ret)
                 {
                     g_PreAllocBufs.deallocate(b);
