@@ -9,32 +9,6 @@ namespace zbm
 {
     static constexpr size_t kMaxAllowedArgumentSize = 100;
 
-    struct fallback_send_callback_t
-    {
-        inline static zb_ret_t g_Ret = RET_OK;
-        inline static bool g_Sending = false;
-        static zb_callback_t reset()
-        {
-            g_Ret = RET_OK;
-            return dummy_send_callback;
-        }
-        static void dummy_send_callback(zb_uint8_t param)
-        {
-            if (g_Sending)
-            {
-                zb_zcl_command_send_status_t *cmd_send_status = ZB_BUF_GET_PARAM(param, zb_zcl_command_send_status_t);
-                g_Ret = cmd_send_status->status;
-                //not freeing the buffer
-            }else
-            {
-                //this is the case where failure happened sometime after sending
-                //there's no one to process the error as this was shoot-and-forget
-                //it's our duty to cleanup the buffer
-                zb_buf_free(param);
-            }
-        }
-    };
-
     template<class Func> requires std::is_function_v<Func>
     struct cmd_out_t
     {
@@ -101,6 +75,9 @@ namespace zbm
     template<class... Args>
     [[nodiscard]] zb_ret_t send_cmd_raw(zb_bufid_t b, zb_callback_t cb, cmd_out_a cmd_a, cluster_rt_a clust_a, const zb_addr_u &addr, addr_mode_t mode, uint8_t dst_ep, uint8_t src_ep, send_cmd_raw_config_t cfg, Args const&...args)
     {
+#ifdef ZB_ZCL_SUPPORT_CLUSTER_SUBGHZ
+        static_assert(false, "SubGHz is not supported by this command sender");
+#endif
         uint16_t manu_code = clust_a.manuf_code != ZB_ZCL_MANUF_CODE_INVALID ? clust_a.manuf_code : cmd_a.manuf_code;
         frame_ctl_t f{.f{
             .cluster_specific = cfg.cluster_specific, 
@@ -114,22 +91,24 @@ namespace zbm
         {
             auto serialize_result = serialize_to(args...[i], ptr, kMaxAllowedArgumentSize - (ptr - init));
             if (!serialize_result)
+            {
+                if (!cb)
+                {
+                    // No callback will take ownership of b on this error path.
+                    zb_buf_free(b);
+                }
                 return RET_INVALID_PARAMETER;
+            }
             ptr = *serialize_result;
         }
 
-        if (!cb) 
-        {
-            cb = fallback_send_callback_t::reset();
-            fallback_send_callback_t::g_Sending = true;
-        }
-        tools::scope_exit_t markLocalSendingIndicator = [&]{
-            fallback_send_callback_t::g_Sending = false;
-        };
-
         auto res = zb_zcl_finish_and_send_packet_new(b, ptr, &addr, (uint8_t)mode/*addr mode*/, dst_ep, src_ep, ZB_AF_HA_PROFILE_ID, clust_a.id, cb, ZB_FALSE, !cfg.aps_ack, 0);
-        if (fallback_send_callback_t::g_Sending)
-            res = fallback_send_callback_t::g_Ret;
+        // With SubGHz disabled, RET_CANCELLED is the device-disabled path where
+        // ZBOSS has already freed b. Other errors leave it allocated.
+        if (!cb && res != RET_OK && res != RET_CANCELLED)
+        {
+            zb_buf_free(b);
+        }
         return res;
     }
 
