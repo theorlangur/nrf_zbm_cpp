@@ -931,7 +931,7 @@ namespace zbm
                 for(size_t i = 0; i < kMaxReadAttributeRequests; ++i)
                 {
                     auto &req = g_IssuedAttributeReads[i];
-                    if ((req.cluster_id == cmd_info->cluster_id) 
+                    if (!req.is_free() && (req.cluster_id == cmd_info->cluster_id) 
                             && (cmd_info->cmd_direction == (uint8_t)req.bits.expected_direction) 
                             && (cmd_info->seq_number == req.seq_num)
                             && (req.dst_ep == cmd_info->addr_data.common_data.src_endpoint)
