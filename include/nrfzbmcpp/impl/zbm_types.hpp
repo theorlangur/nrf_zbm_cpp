@@ -159,7 +159,7 @@ namespace zbm
         uint8_t param;
     };
 
-    bool operator==(zb_zcl_addr_t const& a1, zb_zcl_addr_t const& a2)
+    inline bool operator==(zb_zcl_addr_t const& a1, zb_zcl_addr_t const& a2)
     {
         if (a1.addr_type != a2.addr_type)
             return false;
