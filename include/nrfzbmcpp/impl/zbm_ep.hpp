@@ -720,7 +720,24 @@ namespace zbm
                     uint8_t type = payload[0];
                     //TODO: add support for CharStr and OctetStr
                     if (type_t(type) > type_t::Double /*type_t::CharStr*/)
-                        return std::nullopt;
+                    {
+                        switch(type_t(type))
+                        {
+                            using enum type_t;
+                            //also these are fine
+                            case TimeOfDay:
+                            case Date:
+                            case UTCTime:
+                            case ClusterID:
+                            case AttributeID:
+                            case BACnetOID:
+                            case IEEEAddr:
+                            case Sec128Key:
+                                break;
+                            default:
+                                return std::nullopt;
+                        }
+                    }
 
                     payload = payload.subspan(1);
                     uint8_t min_size = 1;
@@ -795,6 +812,7 @@ namespace zbm
                     if (seq_num != ZB_ZDO_INVALID_TSN)
                         zigbee_schedule_alarm_cancel(on_send_read_attr_timeout, seq_num);
                     seq_num = ZB_ZDO_INVALID_TSN;
+                    buf = ZB_BUF_INVALID;
                     internal_callback = {};
                 }
                 bool is_free() const { return cluster_id == 0xFFFF; }
@@ -885,17 +903,18 @@ namespace zbm
                 for(size_t i = 0; i < kMaxReadAttributeRequests; ++i)
                 {
                     auto &req = g_IssuedAttributeReads[i];
-                    if (req.buf == buf)
+                    if (!req.is_free() && (req.buf == buf))
                     {
                         zb_zcl_command_send_status_t *req_send_status = buf ? ZB_BUF_GET_PARAM(buf, zb_zcl_command_send_status_t) : nullptr;
+                        auto status = req_send_status->status;
                         g_PreAllocBufs.deallocate(req.buf);
-                        req.buf = ZB_BUF_INVALID;
-                        if (!req.is_free() && req_send_status->status != RET_OK)
+                        if (status != RET_OK)
                         {
                             auto cb = std::move(req.internal_callback);
                             req.free();
-                            cb(ZB_BUF_INVALID, (int)i, std::unexpected(req_send_status->status));
-                        }
+                            cb(ZB_BUF_INVALID, (int)i, std::unexpected(status));
+                        }else
+                            req.buf = ZB_BUF_INVALID;
                         return;
                     }
                 }
@@ -907,11 +926,10 @@ namespace zbm
                 for(size_t i = 0; i < kMaxReadAttributeRequests; ++i)
                 {
                     auto &req = g_IssuedAttributeReads[i];
-                    if (!req.is_free() && req.seq_num == seq_num)
+                    if (!req.is_free() && (req.seq_num == seq_num))
                     {
                         //cannot deallocate, buffer is still owned by ZBOSS
                         //g_PreAllocBufs.deallocate(cmd.buf);
-                        req.buf = ZB_BUF_INVALID;
                         auto cb = std::move(req.internal_callback);
                         req.free();
                         cb(ZB_BUF_INVALID, (int)i, std::unexpected(RET_TIMEOUT));
