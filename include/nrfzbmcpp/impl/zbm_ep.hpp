@@ -669,6 +669,7 @@ namespace zbm
             {
                 using cb_t = typename [:get_read_attribute_callback_type<attribute_refls...>():];
                 using tuple_t = typename [:get_read_attribute_tuple_storage_type<attribute_refls...>():];
+                using span_t = std::span<const std::uint8_t>;
 
                 //data:
                 cb_t cb;
@@ -676,7 +677,7 @@ namespace zbm
                 //functions:
 
                 template<size_t StorageIdx, std::meta::info attribute_refl>
-                static bool try_store_attr(uint16_t attr_id, uint8_t received_type, std::span<const uint8_t> value, tuple_t &storage)
+                static bool try_store_attr(uint16_t attr_id, uint8_t received_type, span_t value, tuple_t &storage)
                 {
                     constexpr auto a = get_attribute_annotation(attribute_refl);
                     if (a.id == attr_id)
@@ -699,12 +700,45 @@ namespace zbm
                     return false;
                 }
 
-                static void decode_into_slot(uint16_t attr_id, uint8_t received_type, std::span<const uint8_t> value, tuple_t &storage)
+                static void decode_into_slot(uint16_t attr_id, uint8_t received_type, span_t value, tuple_t &storage)
                 {
                     [&]<size_t...Idxs>(std::index_sequence<Idxs...>)
                     {
                         return (try_store_attr<Idxs, attribute_refls>(attr_id, received_type, value, storage) || ...);
                     }(std::make_index_sequence<std::tuple_size_v<tuple_t>>());
+                }
+
+                struct type_value_check_res_t
+                {
+                    uint8_t type;
+                    span_t value_bytes;
+                    span_t payload;
+                };
+
+                static std::optional<type_value_check_res_t> check_attribute_type_value(span_t payload)
+                {
+                    uint8_t type = payload[0];
+                    payload = payload.subspan(1);
+                    uint8_t min_size = 1;
+                    switch((type_t)type)
+                    {
+                        using enum type_t;
+                        case LongOctetStr:
+                        case LongCharStr:
+                        case Array:
+                        //not checking other weird types, drawing the line here
+                        min_size = 2;
+                        break;
+                        default:
+                        break;
+                    }
+                    if (payload.size() < min_size) return std::nullopt;
+                    auto type_size = zb_zcl_get_attribute_size(type, (uint8_t*)payload.data());
+                    if (!type_size || type_size > payload.size()) return std::nullopt;
+
+                    auto value_bytes = payload.first(type_size);
+                    payload = payload.subspan(type_size);
+                    return type_value_check_res_t{type, value_bytes, payload};
                 }
 
                 zb_uint8_t operator()(zb_bufid_t bufid, int request_idx, read_attr_error_t err)
@@ -718,7 +752,7 @@ namespace zbm
                     tuple_t args_local_storage;//this is where arguments for calling 'cb' go, decoded from bufid (correct type alignment and stuff...)
                     {
                         buf_ptr_t buf{bufid};
-                        std::span<const std::uint8_t> payload = buf.const_view();
+                        span_t payload = buf.const_view();
                         while(payload.size() >= 3)
                         {
                             uint16_t attr_id;
@@ -732,14 +766,11 @@ namespace zbm
                             }
 
                             if (payload.empty()) break;
-                            uint8_t type = payload[0];
-                            payload = payload.subspan(1);
-                            if (payload.empty()) break;
-                            auto type_size = zb_zcl_get_attribute_size(type, (uint8_t*)payload.data());
-                            if (!type_size || type_size > payload.size()) break;
+                            auto check_res = check_attribute_type_value(payload);
+                            if (!check_res) break;
 
-                            auto value_bytes = payload.first(type_size);
-                            payload = payload.subspan(type_size);
+                            auto [type, value_bytes, new_payload] = *check_res;
+                            payload = new_payload;
 
                             decode_into_slot(attr_id, type, value_bytes, args_local_storage);
                         }
