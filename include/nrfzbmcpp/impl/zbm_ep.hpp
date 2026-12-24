@@ -426,12 +426,13 @@ namespace zbm
                 //4. start timeout timer
                 if constexpr (cfg.timeout)
                 {
+                    r.bits.timeout_armed = true;
                     if (zigbee_schedule_alarm(on_send_read_attr_timeout, r.seq_num, ZB_MILLISECONDS_TO_BEACON_INTERVAL(cfg.timeout)) != RET_OK)
                     {
+                        r.bits.timeout_armed = false;
                         r.free();//command was sent but cannot create a an alarm - tough luck, read won't be processed then
                         return ZB_ZCL_STATUS_FAIL;
                     }
-                    r.bits.timeout_armed = true;
                 }
                 
                 return ZB_ZCL_STATUS_SUCCESS;
@@ -803,13 +804,11 @@ namespace zbm
                 generic_read_cb_t internal_callback;
                 uint16_t cluster_id = 0xFFFF;
                 uint8_t seq_num = ZB_ZDO_INVALID_TSN;
-                union{
-                    uint8_t u8flags = 0;
-                    struct{
-                        frame_direction_t expected_direction : 1;
-                        uint8_t timeout_armed : 1;
-                    }bits;
-                };
+                struct{
+                    frame_direction_t expected_direction : 1 = {};
+                    uint8_t timeout_armed : 1 = false;
+                    uint8_t unused : 6 = {};
+                }bits;
                 zb_bufid_t buf = ZB_BUF_INVALID;
                 uint8_t dst_ep = 0;
                 zb_zcl_addr_t dest_addr;
@@ -818,8 +817,8 @@ namespace zbm
                     cluster_id = 0xFFFF; 
                     if (bits.timeout_armed)
                     {
-                        zigbee_schedule_alarm_cancel(on_send_read_attr_timeout, seq_num);
                         bits.timeout_armed = false;
+                        zigbee_schedule_alarm_cancel(on_send_read_attr_timeout, seq_num);
                     }
                     seq_num = ZB_ZDO_INVALID_TSN;
                     buf = ZB_BUF_INVALID;
@@ -936,7 +935,7 @@ namespace zbm
                 for(size_t i = 0; i < kMaxReadAttributeRequests; ++i)
                 {
                     auto &req = g_IssuedAttributeReads[i];
-                    if (!req.is_free() && (req.seq_num == seq_num))
+                    if (!req.is_free() && (req.seq_num == seq_num) && req.bits.timeout_armed)
                     {
                         //cannot deallocate, buffer is still owned by ZBOSS
                         //g_PreAllocBufs.deallocate(cmd.buf);
@@ -947,7 +946,7 @@ namespace zbm
                         return;
                     }
                 }
-                ZB_ASSERT(false);
+                //if we're here this timeout is irrelevant anyways
             }
 
             public:
