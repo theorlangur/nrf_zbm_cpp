@@ -174,6 +174,7 @@ namespace zbm
             return std::define_static_array(args);
         }();
 
+        static_assert(cmd_t::g_ParamsTotalSize <= kMaxAllowedArgumentSize, "Too many arguments or arguments are too big");
         static constexpr auto to = []() consteval { constexpr auto f = std::meta::substitute(^^send_cmd_raw_cluster_to, substitue_args); return &[:f:]; }();
         static constexpr auto to_short = []() consteval { constexpr auto f = std::meta::substitute(^^send_cmd_raw_cluster_to_short, substitue_args); return &[:f:]; }();
         static constexpr auto to_long = []() consteval { constexpr auto f = std::meta::substitute(^^send_cmd_raw_cluster_to_long, substitue_args); return &[:f:]; }();
