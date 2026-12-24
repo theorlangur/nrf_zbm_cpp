@@ -140,14 +140,19 @@ namespace zbm
 
             void handler::send_check_in_validated(uint8_t param, bool ok)
             {
+                bool free_buf = true;
                 if (ok)
                 {
-                    send_cmd_mem<^^poll_ctrl_basic_auto_t::check_in>::to(param, callback_to<&handler::on_check_in_sent>, ep);
+                    auto r = send_cmd_mem<^^poll_ctrl_basic_auto_t::check_in>::to(param, callback_to<&handler::on_check_in_sent>, ep);
+                    if (r == RET_OK)
+                        free_buf = false;
                     ZB_SCHEDULE_APP_ALARM(callback_to<&handler::on_no_response>, ep, kCheckInNoResponseInterval);
 
                     zb_zdo_pim_set_fast_poll_timeout(kCheckInNoResponseIntervalMS);
                     zb_zdo_pim_start_fast_poll(0);
-                }else
+                }
+
+                if (free_buf)
                     zb_buf_free(param);
 
                 //schedule next check-in either way
