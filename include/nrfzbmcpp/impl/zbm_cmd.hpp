@@ -12,6 +12,7 @@ namespace zbm
     struct fallback_send_callback_t
     {
         inline static zb_ret_t g_Ret = RET_OK;
+        inline static bool g_Sending = false;
         static zb_callback_t reset()
         {
             g_Ret = RET_OK;
@@ -19,9 +20,18 @@ namespace zbm
         }
         static void dummy_send_callback(zb_uint8_t param)
         {
-            zb_zcl_command_send_status_t *cmd_send_status = ZB_BUF_GET_PARAM(param, zb_zcl_command_send_status_t);
-            g_Ret = cmd_send_status->status;
-            //not freeing the buffer
+            if (g_Sending)
+            {
+                zb_zcl_command_send_status_t *cmd_send_status = ZB_BUF_GET_PARAM(param, zb_zcl_command_send_status_t);
+                g_Ret = cmd_send_status->status;
+                //not freeing the buffer
+            }else
+            {
+                //this is the case where failure happened sometime after sending
+                //there's no one to process the error as this was shoot-and-forget
+                //it's our duty to cleanup the buffer
+                zb_buf_free(param);
+            }
         }
     };
 
@@ -108,15 +118,17 @@ namespace zbm
             ptr = *serialize_result;
         }
 
-        bool dummy_cb = false;
         if (!cb) 
         {
             cb = fallback_send_callback_t::reset();
-            dummy_cb = true;
+            fallback_send_callback_t::g_Sending = true;
         }
+        tools::scope_exit_t markLocalSendingIndicator = [&]{
+            fallback_send_callback_t::g_Sending = false;
+        };
 
         auto res = zb_zcl_finish_and_send_packet_new(b, ptr, &addr, (uint8_t)mode/*addr mode*/, dst_ep, src_ep, ZB_AF_HA_PROFILE_ID, clust_a.id, cb, ZB_FALSE, !cfg.aps_ack, 0);
-        if (dummy_cb)
+        if (fallback_send_callback_t::g_Sending)
             res = fallback_send_callback_t::g_Ret;
         return res;
     }
