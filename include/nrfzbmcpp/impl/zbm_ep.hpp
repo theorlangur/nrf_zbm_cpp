@@ -660,9 +660,12 @@ namespace zbm
                             //types match, can safely decode
                             auto &dst = std::get<StorageIdx>(storage);
                             typename [:std::meta::type_of(attribute_refl):] local;
-                            std::memcpy(&local, value.data(), sizeof(local));
-                            //TODO: add sentinel checking if it exists for a type
-                            dst.emplace(local);
+                            if (sizeof(local) <= value.size())
+                            {
+                                std::memcpy(&local, value.data(), sizeof(local));
+                                //TODO: add sentinel checking if it exists for a type
+                                dst.emplace(local);
+                            }
                         }
                         return true;
                     }
@@ -704,6 +707,7 @@ namespace zbm
                             if (payload.empty()) break;
                             uint8_t type = payload[0];
                             payload = payload.subspan(1);
+                            if (payload.empty()) break;
                             auto type_size = zb_zcl_get_attribute_size(type, (uint8_t*)payload.data());
                             if (!type_size || type_size > payload.size()) break;
 
