@@ -395,6 +395,7 @@ namespace zbm
                     return ZB_ZCL_STATUS_FAIL;
                 }
                 r.buf = b;
+                r.seq_num = ZCL_CTX().seq_number;
 
                 //4. start timeout timer
                 if constexpr (cfg.timeout)
@@ -729,6 +730,7 @@ namespace zbm
 
                 generic_read_cb_t internal_callback;
                 uint16_t cluster_id = 0xFFFF;
+                uint8_t seq_num;
                 frame_direction_t expected_direction;
                 zb_bufid_t buf = ZB_BUF_INVALID;
                 zb_bufid_t timeout_buf = ZB_BUF_INVALID;
@@ -773,7 +775,7 @@ namespace zbm
                 for(size_t i = 0; i < kMaxReadAttributeRequests; ++i)
                 {
                     auto &req = g_IssuedAttributeReads[i];
-                    if ((req.cluster_id == cmd_info->cluster_id) && (cmd_info->cmd_direction == (uint8_t)req.expected_direction))
+                    if ((req.cluster_id == cmd_info->cluster_id) && (cmd_info->cmd_direction == (uint8_t)req.expected_direction) && (cmd_info->seq_number == req.seq_num))
                     {
                         auto cb = std::move(req.internal_callback);
                         req.free();//so that it could be re-used in the callback if needed
