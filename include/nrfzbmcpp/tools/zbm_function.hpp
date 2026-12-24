@@ -130,6 +130,11 @@ namespace zbm{
 
             public:
             constexpr fixed_function_t() = default;
+            constexpr ~fixed_function_t()
+            {
+                if (m_pTable && m_pTable->m_Dtr)
+                    m_pTable->m_Dtr(m_Storage);
+            }
 
             constexpr fixed_function_t(R(*pF)(Args...)):
                 m_pTable(&function::v_PlainFunc<R,Args...>)
@@ -179,6 +184,7 @@ namespace zbm{
 
             fixed_function_t& operator=(const fixed_function_t &src)
             {
+                if (&src == this) return *this;
                 if (m_pTable && m_pTable->m_Dtr)
                     m_pTable->m_Dtr(m_Storage);
 
@@ -186,11 +192,17 @@ namespace zbm{
                 m_pInvoker = src.m_pInvoker;
                 if (m_pTable && m_pTable->m_Copy)
                     m_pTable->m_Copy(m_Storage, src.m_Storage);
+                else
+                {
+                    m_pTable = nullptr;
+                    m_pInvoker = nullptr;
+                }
                 return *this;
             }
 
             fixed_function_t& operator=(fixed_function_t &&src)
             {
+                if (&src == this) return *this;
                 if (m_pTable && m_pTable->m_Dtr)
                     m_pTable->m_Dtr(m_Storage);
 
@@ -198,6 +210,11 @@ namespace zbm{
                 m_pInvoker = src.m_pInvoker;
                 if (m_pTable && m_pTable->m_Move)
                     m_pTable->m_Move(m_Storage, src.m_Storage);
+                else
+                {
+                    m_pTable = nullptr;
+                    m_pInvoker = nullptr;
+                }
                 return *this;
             }
 
