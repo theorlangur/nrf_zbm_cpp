@@ -373,6 +373,7 @@ namespace zbm
                 {
                     case addr_mode_t::Dst16EP:
                     case addr_mode_t::Dst64EP:
+                        break;
                     default:
                         return ZB_ZCL_STATUS_FAIL;
                 }
