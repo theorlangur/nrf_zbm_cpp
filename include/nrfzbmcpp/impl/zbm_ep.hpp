@@ -400,6 +400,7 @@ namespace zbm
                 zb_ret_t ret = send_cmd_raw(b, on_send_read_attr_cb, cmd_a, c_a, addr, mode, dst_ep, epa.ep, send_cmd_raw_config_t{.default_response = false, .cluster_specific = false, .tsn = &r.seq_num}, get_attribute_id<attribute_refls>()...);
                 if (RET_OK != ret)
                 {
+                    r.free();
                     g_PreAllocBufs.deallocate(b);
                     return ZB_ZCL_STATUS_FAIL;
                 }
@@ -427,8 +428,7 @@ namespace zbm
                 {
                     if (zigbee_schedule_alarm(on_send_read_attr_timeout, r.seq_num, ZB_MILLISECONDS_TO_BEACON_INTERVAL(cfg.timeout)) != RET_OK)
                     {
-                        //b is in ownership of ZBOSS
-                        //g_PreAllocBufs.deallocate(b);
+                        r.free();//command was sent but cannot create a an alarm - tough luck, read won't be processed then
                         return ZB_ZCL_STATUS_FAIL;
                     }
                 }
@@ -718,20 +718,12 @@ namespace zbm
                 static std::optional<type_value_check_res_t> check_attribute_type_value(span_t payload)
                 {
                     uint8_t type = payload[0];
+                    //TODO: add support for CharStr and OctetStr
+                    if (type_t(type) > type_t::Double /*type_t::CharStr*/)
+                        return std::nullopt;
+
                     payload = payload.subspan(1);
                     uint8_t min_size = 1;
-                    switch((type_t)type)
-                    {
-                        using enum type_t;
-                        case LongOctetStr:
-                        case LongCharStr:
-                        case Array:
-                        //not checking other weird types, drawing the line here
-                        min_size = 2;
-                        break;
-                        default:
-                        break;
-                    }
                     if (payload.size() < min_size) return std::nullopt;
                     auto type_size = zb_zcl_get_attribute_size(type, (uint8_t*)payload.data());
                     if (!type_size || type_size > payload.size()) return std::nullopt;
@@ -800,9 +792,10 @@ namespace zbm
 
                 void free() { 
                     cluster_id = 0xFFFF; 
-                    if (seq_num != ZB_BUF_INVALID)
+                    if (seq_num != ZB_ZDO_INVALID_TSN)
                         zigbee_schedule_alarm_cancel(on_send_read_attr_timeout, seq_num);
                     seq_num = ZB_ZDO_INVALID_TSN;
+                    internal_callback = {};
                 }
                 bool is_free() const { return cluster_id == 0xFFFF; }
 
@@ -824,6 +817,40 @@ namespace zbm
                 return std::nullopt;
             }
 
+            static bool response_address_matches(
+                    const read_attr_req_t &req,
+                    const zb_zcl_addr_t &source)
+            {
+                const auto &expected = req.dest_addr;
+
+                if (expected.addr_type == source.addr_type)
+                    return expected == source;
+
+                // Normal ZBOSS response: source is short, request used IEEE.
+                if (expected.addr_type == ZB_ZCL_ADDR_TYPE_IEEE
+                        && source.addr_type == ZB_ZCL_ADDR_TYPE_SHORT)
+                {
+                    zb_ieee_addr_t source_ieee;
+                    return zb_address_ieee_by_short(
+                            source.u.short_addr, source_ieee) == RET_OK
+                        && std::memcmp(expected.u.ieee_addr, source_ieee,
+                                sizeof(source_ieee)) == 0;
+                }
+
+                // Support the reverse representation mismatch as well.
+                if (expected.addr_type == ZB_ZCL_ADDR_TYPE_SHORT
+                        && source.addr_type == ZB_ZCL_ADDR_TYPE_IEEE)
+                {
+                    const auto source_short =
+                        zb_address_short_by_ieee(source.u.ieee_addr);
+
+                    return source_short != ZB_UNKNOWN_SHORT_ADDR
+                        && expected.u.short_addr == source_short;
+                }
+
+                return false;
+            }
+
             [[no_unique_address]]inline static std::array<read_attr_req_t, kMaxReadAttributeRequests> g_IssuedAttributeReads;
 
             static zb_uint8_t ep_zb_device_handler(zb_bufid_t bufid)
@@ -842,8 +869,8 @@ namespace zbm
                     if ((req.cluster_id == cmd_info->cluster_id) 
                             && (cmd_info->cmd_direction == (uint8_t)req.expected_direction) 
                             && (cmd_info->seq_number == req.seq_num)
-                            && (req.dest_addr == cmd_info->addr_data.common_data.source)
-                            && (req.dst_ep == cmd_info->addr_data.common_data.src_endpoint))
+                            && (req.dst_ep == cmd_info->addr_data.common_data.src_endpoint)
+                            && response_address_matches(req, cmd_info->addr_data.common_data.source))
                     {
                         auto cb = std::move(req.internal_callback);
                         req.free();//so that it could be re-used in the callback if needed
@@ -863,7 +890,7 @@ namespace zbm
                         zb_zcl_command_send_status_t *req_send_status = buf ? ZB_BUF_GET_PARAM(buf, zb_zcl_command_send_status_t) : nullptr;
                         g_PreAllocBufs.deallocate(req.buf);
                         req.buf = ZB_BUF_INVALID;
-                        if (req_send_status->status != RET_OK)
+                        if (!req.is_free() && req_send_status->status != RET_OK)
                         {
                             auto cb = std::move(req.internal_callback);
                             req.free();
