@@ -289,8 +289,11 @@ namespace zbm
                     if (cmd.buf == buf)
                     {
                         zigbee_schedule_alarm_cancel(on_send_cmd_timeout, buf);
-                        zb_zcl_command_send_status_t *cmd_send_status = buf ? ZB_BUF_GET_PARAM(buf, zb_zcl_command_send_status_t) : nullptr;
-                        g_PreAllocBufs.deallocate(cmd.buf);//cmd_send_status memory is still valid
+                        zb_zcl_command_send_status_t status;
+                        if (buf != ZB_BUF_INVALID)
+                            status = *(ZB_BUF_GET_PARAM(buf, zb_zcl_command_send_status_t));
+                        zb_zcl_command_send_status_t *cmd_send_status = &status;
+                        g_PreAllocBufs.deallocate(cmd.buf);
                         cmd.buf = ZB_BUF_INVALID;
                         cmd.cb(cmd.cmd_id, cmd_send_status);
                         return;
