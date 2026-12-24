@@ -228,13 +228,26 @@ namespace zbm
         static constexpr auto epa = get_ep_annotations(ep_mem_decl);
         static constexpr auto cluster_list = define_static_array(extract_clusters_from_ep(ep_ref));
 
+        static consteval size_t get_cmd_queue_size(uint8_t provided)
+        {
+            if (provided != 0)
+                return provided;
+
+            //counting all clusters that have at least 1 command to send and reserving 1 slot for that.
+            return std::ranges::distance(
+                    cluster_list 
+                    | std::views::transform([](const auto &c){ return c.cluster; }) 
+                    | std::views::filter([](const auto &c){ return extract_sending_commands_from_cluster(c).size() > 0; })
+                    );
+        }
+
         struct ep_front_t: ep_type_t
         {
 
             /**********************************************************************/
             /* Various types and declarations and statics                         */
             /**********************************************************************/
-            static constexpr size_t kCmdQueueSize = epa.cmd_queue_depth;
+            static constexpr size_t kCmdQueueSize = get_cmd_queue_size(epa.cmd_queue_depth);
             using cmd_id_t = uint8_t;
             using cmd_send_status_cb_t = void(*)(cmd_id_t, zb_zcl_command_send_status_t *);
             using send_request_func_t = bool (*)(uint16_t argsPoolIdx);
