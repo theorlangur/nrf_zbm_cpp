@@ -404,6 +404,7 @@ namespace zbm
                     return ZB_ZCL_STATUS_FAIL;
                 }
                 r.buf = b;
+                r.dst_ep = dst_ep;
 
                 switch(mode)
                 {
@@ -763,6 +764,7 @@ namespace zbm
                 uint8_t seq_num = ZB_ZDO_INVALID_TSN;
                 frame_direction_t expected_direction;
                 zb_bufid_t buf = ZB_BUF_INVALID;
+                uint8_t dst_ep = 0;
                 zb_zcl_addr_t dest_addr;
 
                 void free() { 
@@ -809,7 +811,8 @@ namespace zbm
                     if ((req.cluster_id == cmd_info->cluster_id) 
                             && (cmd_info->cmd_direction == (uint8_t)req.expected_direction) 
                             && (cmd_info->seq_number == req.seq_num)
-                            && (req.dest_addr == cmd_info->addr_data.common_data.source))
+                            && (req.dest_addr == cmd_info->addr_data.common_data.source)
+                            && (req.dst_ep == cmd_info->addr_data.common_data.src_endpoint))
                     {
                         auto cb = std::move(req.internal_callback);
                         req.free();//so that it could be re-used in the callback if needed
