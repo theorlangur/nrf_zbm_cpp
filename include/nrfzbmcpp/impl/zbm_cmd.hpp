@@ -69,6 +69,7 @@ namespace zbm
         bool default_response = true;
         bool aps_ack = true;
         bool cluster_specific = true;
+        uint8_t *tsn = nullptr;
     };
 
     template<class... Args>
@@ -81,8 +82,7 @@ namespace zbm
                     , .direction = clust_a.role == role_t::Client ? frame_direction_t::ToServer : frame_direction_t::ToClient
                     , .disable_default_response = !cfg.default_response
         }};
-        ZB_ZCL_GET_SEQ_NUM();
-        uint8_t* ptr = (uint8_t*)zb_zcl_start_command_header(b, f.u8, manu_code, cmd_a.id, nullptr);
+        uint8_t* ptr = (uint8_t*)zb_zcl_start_command_header(b, f.u8, manu_code, cmd_a.id, cfg.tsn);
         uint8_t* init = ptr;
         template for(constexpr size_t i : std::ranges::views::indices(sizeof...(Args)))
         {
