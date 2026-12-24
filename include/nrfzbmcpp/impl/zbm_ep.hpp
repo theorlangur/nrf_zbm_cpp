@@ -503,29 +503,29 @@ namespace zbm
             }
 
             template<std::meta::info cmd_out_refl, send_cmd_config_t cfg={}, class... Args> requires (!is_zb_addr_type_c<Args> && ...)
-            cmd_send_result_t send_cmd(Args&&...args)
+            cmd_send_result_t send_cmd(Args const&...args)
             {
                 using mem_t = refl::mem_ptr_traits<decltype(&[:cmd_out_refl:])>::MemberType;
                 static_assert(mem_t::g_ParamsTotalSize <= kMaxAllowedArgumentSize, "Too many arguments or arguments are too big");
                 static constexpr auto cmd_a = *get_sending_command_annotation(cmd_out_refl);
                 static constexpr auto cluster_a = *get_parent_cluster_annotation(cmd_out_refl);
                 static constexpr auto send_cmd_impl_refl = inject_cmd_params<mem_t, cfg>();
-                return [:send_cmd_impl_refl:](cmd_a, cluster_a, {.addr_short = 0}, addr_mode_t::NoAddr_NoEP, 0, std::forward<Args>(args)...);
+                return [:send_cmd_impl_refl:](cmd_a, cluster_a, {.addr_short = 0}, addr_mode_t::NoAddr_NoEP, 0, args...);
             }
 
             template<std::meta::info cmd_out_refl, send_cmd_config_t cfg={}, class... Args>
-            cmd_send_result_t send_cmd(short_addr_t a, Args&&...args)
+            cmd_send_result_t send_cmd(short_addr_t a, Args const&...args)
             {
                 using mem_t = refl::mem_ptr_traits<decltype(&[:cmd_out_refl:])>::MemberType;
                 static_assert(mem_t::g_ParamsTotalSize <= kMaxAllowedArgumentSize, "Too many arguments or arguments are too big");
                 static constexpr auto cmd_a = *get_sending_command_annotation(cmd_out_refl);
                 static constexpr auto cluster_a = *get_parent_cluster_annotation(cmd_out_refl);
                 static constexpr auto send_cmd_impl_refl = inject_cmd_params<mem_t, cfg>();
-                return [:send_cmd_impl_refl:](cmd_a, cluster_a, {.addr_short = a.short_addr}, addr_mode_t::Dst16EP, a.ep, std::forward<Args>(args)...);
+                return [:send_cmd_impl_refl:](cmd_a, cluster_a, {.addr_short = a.short_addr}, addr_mode_t::Dst16EP, a.ep, args...);
             }
 
             template<std::meta::info cmd_out_refl, send_cmd_config_t cfg={}, class... Args>
-            cmd_send_result_t send_cmd(long_addr_t a, Args&&...args)
+            cmd_send_result_t send_cmd(long_addr_t a, Args const&...args)
             {
                 using mem_t = refl::mem_ptr_traits<decltype(&[:cmd_out_refl:])>::MemberType;
                 static_assert(mem_t::g_ParamsTotalSize <= kMaxAllowedArgumentSize, "Too many arguments or arguments are too big");
@@ -534,29 +534,29 @@ namespace zbm
                 static constexpr auto send_cmd_impl_refl = inject_cmd_params<mem_t, cfg>();
                 zb_addr_u addr;
                 std::memcpy(addr.addr_long, a.long_addr, sizeof(a.long_addr));
-                return [:send_cmd_impl_refl:](cmd_a, cluster_a, addr, addr_mode_t::Dst64EP, a.ep, std::forward<Args>(args)...);
+                return [:send_cmd_impl_refl:](cmd_a, cluster_a, addr, addr_mode_t::Dst64EP, a.ep, args...);
             }
 
             template<std::meta::info cmd_out_refl, send_cmd_config_t cfg={}, class... Args>
-            cmd_send_result_t send_cmd(group_addr_t a, Args&&...args)
+            cmd_send_result_t send_cmd(group_addr_t a, Args const&...args)
             {
                 using mem_t = refl::mem_ptr_traits<decltype(&[:cmd_out_refl:])>::MemberType;
                 static_assert(mem_t::g_ParamsTotalSize <= kMaxAllowedArgumentSize, "Too many arguments or arguments are too big");
                 static constexpr auto cmd_a = *get_sending_command_annotation(cmd_out_refl);
                 static constexpr auto cluster_a = *get_parent_cluster_annotation(cmd_out_refl);
                 static constexpr auto send_cmd_impl_refl = inject_cmd_params<mem_t, cfg>();
-                return [:send_cmd_impl_refl:](cmd_a, cluster_a, {.addr_short = a.group}, addr_mode_t::Group_NoEP, 0, std::forward<Args>(args)...);
+                return [:send_cmd_impl_refl:](cmd_a, cluster_a, {.addr_short = a.group}, addr_mode_t::Group_NoEP, 0, args...);
             }
 
             template<std::meta::info cmd_out_refl, send_cmd_config_t cfg={}, class... Args>
-            cmd_send_result_t send_cmd(bind_id_addr_t a, Args&&...args)
+            cmd_send_result_t send_cmd(bind_id_addr_t a, Args const&...args)
             {
                 using mem_t = refl::mem_ptr_traits<decltype(&[:cmd_out_refl:])>::MemberType;
                 static_assert(mem_t::g_ParamsTotalSize <= kMaxAllowedArgumentSize, "Too many arguments or arguments are too big");
                 static constexpr auto cmd_a = *get_sending_command_annotation(cmd_out_refl);
                 static constexpr auto cluster_a = *get_parent_cluster_annotation(cmd_out_refl);
                 static constexpr auto send_cmd_impl_refl = inject_cmd_params<mem_t, cfg>();
-                return [:send_cmd_impl_refl:](cmd_a, cluster_a, {.addr_short = 0}, addr_mode_t::EPAsBindTableId, a.bind_table_id, std::forward<Args>(args)...);
+                return [:send_cmd_impl_refl:](cmd_a, cluster_a, {.addr_short = 0}, addr_mode_t::EPAsBindTableId, a.bind_table_id, args...);
             }
 
             template<class ClusterType>
