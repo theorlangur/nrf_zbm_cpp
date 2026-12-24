@@ -654,6 +654,7 @@ namespace zbm
                 if (kTimeout >= 60 * 1000)
                 {
                     ZB_ASSERT(false);//1 minute of not being able to send a command is a total failure. Timeouts above that don't make sense. Also 1 minute is really big.
+                    g_PreAllocBufs.deallocate(b);
                     return std::unexpected(RET_INVALID_PARAMETER);
                 }
 
