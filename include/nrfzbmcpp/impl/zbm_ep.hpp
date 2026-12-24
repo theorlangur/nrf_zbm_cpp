@@ -490,6 +490,8 @@ namespace zbm
                 bool response = true;
             };
 
+            using cmd_send_result_t = std::expected<cmd_id_t, zb_ret_t>;
+
             //returns a reflection of the concrete instantiation of the send_cmd_impl with parameters from cmd_t
             template<class cmd_t, send_cmd_config_t cfg>
             consteval static std::meta::info inject_cmd_params()
@@ -501,7 +503,7 @@ namespace zbm
             }
 
             template<std::meta::info cmd_out_refl, send_cmd_config_t cfg={}, class... Args> requires (!is_zb_addr_type_c<Args> && ...)
-            std::optional<cmd_id_t> send_cmd(Args&&...args)
+            cmd_send_result_t send_cmd(Args&&...args)
             {
                 using mem_t = refl::mem_ptr_traits<decltype(&[:cmd_out_refl:])>::MemberType;
                 static_assert(mem_t::g_ParamsTotalSize <= kMaxAllowedArgumentSize, "Too many arguments or arguments are too big");
@@ -512,7 +514,7 @@ namespace zbm
             }
 
             template<std::meta::info cmd_out_refl, send_cmd_config_t cfg={}, class... Args>
-            std::optional<cmd_id_t> send_cmd(short_addr_t a, Args&&...args)
+            cmd_send_result_t send_cmd(short_addr_t a, Args&&...args)
             {
                 using mem_t = refl::mem_ptr_traits<decltype(&[:cmd_out_refl:])>::MemberType;
                 static_assert(mem_t::g_ParamsTotalSize <= kMaxAllowedArgumentSize, "Too many arguments or arguments are too big");
@@ -523,7 +525,7 @@ namespace zbm
             }
 
             template<std::meta::info cmd_out_refl, send_cmd_config_t cfg={}, class... Args>
-            std::optional<cmd_id_t> send_cmd(long_addr_t a, Args&&...args)
+            cmd_send_result_t send_cmd(long_addr_t a, Args&&...args)
             {
                 using mem_t = refl::mem_ptr_traits<decltype(&[:cmd_out_refl:])>::MemberType;
                 static_assert(mem_t::g_ParamsTotalSize <= kMaxAllowedArgumentSize, "Too many arguments or arguments are too big");
@@ -536,7 +538,7 @@ namespace zbm
             }
 
             template<std::meta::info cmd_out_refl, send_cmd_config_t cfg={}, class... Args>
-            std::optional<cmd_id_t> send_cmd(group_addr_t a, Args&&...args)
+            cmd_send_result_t send_cmd(group_addr_t a, Args&&...args)
             {
                 using mem_t = refl::mem_ptr_traits<decltype(&[:cmd_out_refl:])>::MemberType;
                 static_assert(mem_t::g_ParamsTotalSize <= kMaxAllowedArgumentSize, "Too many arguments or arguments are too big");
@@ -547,7 +549,7 @@ namespace zbm
             }
 
             template<std::meta::info cmd_out_refl, send_cmd_config_t cfg={}, class... Args>
-            std::optional<cmd_id_t> send_cmd(bind_id_addr_t a, Args&&...args)
+            cmd_send_result_t send_cmd(bind_id_addr_t a, Args&&...args)
             {
                 using mem_t = refl::mem_ptr_traits<decltype(&[:cmd_out_refl:])>::MemberType;
                 static_assert(mem_t::g_ParamsTotalSize <= kMaxAllowedArgumentSize, "Too many arguments or arguments are too big");
@@ -631,30 +633,35 @@ namespace zbm
             }
 
             template<send_cmd_config_t cfg, class... Args>
-            std::optional<cmd_id_t> send_cmd_impl(cmd_out_a cmd_a, cluster_rt_a clust_a, zb_addr_u addr, addr_mode_t mode, uint8_t dst_ep, Args&&...args)
+            cmd_send_result_t send_cmd_impl(cmd_out_a cmd_a, cluster_rt_a clust_a, zb_addr_u addr, addr_mode_t mode, uint8_t dst_ep, Args const&...args)
             {
                 zb_bufid_t b = g_PreAllocBufs.allocate();
                 if (b == ZB_BUF_INVALID)
-                    return std::nullopt;
-                issued_cmd_t *pIssued = find_free_issued_cmd_entry();
-                if (!pIssued)
+                    return std::unexpected(RET_NO_RESOURCES);
+                issued_cmd_t *pIssued;
+                if constexpr (cfg.cb)
                 {
-                    g_PreAllocBufs.deallocate(b);
-                    return std::nullopt;
-                }
+                    pIssued = find_free_issued_cmd_entry();
+                    if (!pIssued)
+                    {
+                        g_PreAllocBufs.deallocate(b);
+                        return std::unexpected(RET_NO_RESOURCES);
+                    }
+                }else
+                    pIssued = nullptr;
 
                 auto kTimeout = cfg.timeout_ms == kCmdTimeoutDefault ? cmd_a.timeout_ms : cfg.timeout_ms;
                 if (kTimeout >= 60 * 1000)
                 {
                     ZB_ASSERT(false);//1 minute of not being able to send a command is a total failure. Timeouts above that don't make sense. Also 1 minute is really big.
-                    return std::nullopt;
+                    return std::unexpected(RET_INVALID_PARAMETER);
                 }
 
-                zb_ret_t ret = send_cmd_raw<Args...>(b, on_send_cmd_cb, cmd_a, clust_a, addr, mode, dst_ep, epa.ep, send_cmd_raw_config_t{.default_response = cfg.response, .aps_ack = cfg.response}, std::forward<Args>(args)...);
+                zb_ret_t ret = send_cmd_raw<Args...>(b, on_send_cmd_cb, cmd_a, clust_a, addr, mode, dst_ep, epa.ep, send_cmd_raw_config_t{.default_response = cfg.response, .aps_ack = cfg.response}, args...);
                 if (RET_OK != ret)
                 {
                     g_PreAllocBufs.deallocate(b);
-                    return std::nullopt;
+                    return std::unexpected(ret);
                 }
 
                 if constexpr (cfg.cb)
@@ -662,14 +669,16 @@ namespace zbm
                     pIssued->buf = b;
                     pIssued->cb = cfg.cb;
                     pIssued->cmd_id = g_cmd_num;
-                    if (kTimeout && zigbee_schedule_alarm(on_send_cmd_timeout, b, ZB_MILLISECONDS_TO_BEACON_INTERVAL(kTimeout)) != RET_OK)
+                    if (kTimeout && (ret = zigbee_schedule_alarm(on_send_cmd_timeout, b, ZB_MILLISECONDS_TO_BEACON_INTERVAL(kTimeout))) != RET_OK)
                     {
                         pIssued->buf = ZB_BUF_INVALID;
-                        return std::nullopt;
+                        return std::unexpected(ret);
                     }
+                    return g_cmd_num++;
                 }
 
-                return g_cmd_num++;
+                //abusing error channel of unexpected for shoot-and-forget case
+                return std::unexpected(RET_OK);//shoot-and-forget are not interested in cmd ids anyways, so returning RET_OK
             }
 
             using read_attr_error_t = std::expected<void,zb_ret_t>;

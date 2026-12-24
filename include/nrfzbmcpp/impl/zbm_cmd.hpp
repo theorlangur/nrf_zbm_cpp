@@ -89,7 +89,7 @@ namespace zbm
     };
 
     template<class... Args>
-    [[nodiscard]] zb_ret_t send_cmd_raw(zb_bufid_t b, zb_callback_t cb, cmd_out_a cmd_a, cluster_rt_a clust_a, const zb_addr_u &addr, addr_mode_t mode, uint8_t dst_ep, uint8_t src_ep, send_cmd_raw_config_t cfg, Args&&...args)
+    [[nodiscard]] zb_ret_t send_cmd_raw(zb_bufid_t b, zb_callback_t cb, cmd_out_a cmd_a, cluster_rt_a clust_a, const zb_addr_u &addr, addr_mode_t mode, uint8_t dst_ep, uint8_t src_ep, send_cmd_raw_config_t cfg, Args const&...args)
     {
         uint16_t manu_code = clust_a.manuf_code != ZB_ZCL_MANUF_CODE_INVALID ? clust_a.manuf_code : cmd_a.manuf_code;
         frame_ctl_t f{.f{
