@@ -427,7 +427,7 @@ namespace zbm
                 if constexpr (cfg.timeout)
                 {
                     r.bits.timeout_armed = true;
-                    if (zigbee_schedule_alarm(on_send_read_attr_timeout, r.seq_num, ZB_MILLISECONDS_TO_BEACON_INTERVAL(cfg.timeout)) != RET_OK)
+                    if (zigbee_schedule_alarm(on_send_read_attr_timeout, r.timeout_id, ZB_MILLISECONDS_TO_BEACON_INTERVAL(cfg.timeout)) != RET_OK)
                     {
                         r.bits.timeout_armed = false;
                         r.free();//command was sent but cannot create a an alarm - tough luck, read won't be processed then
@@ -801,8 +801,19 @@ namespace zbm
             {
                 using generic_read_cb_t = zbm::tools::fixed_function_t<kInternalReadAttributeCallbackSize, zb_uint8_t(zb_uint8_t param, int request_idx, read_attr_error_t err)>;
 
+                inline static uint8_t g_timeout_id = 0;
+                static constexpr uint8_t kNoTimeout = ZB_ALARM_ANY_PARAM;
+                static uint8_t next_timeout_id()
+                {
+                    auto res = g_timeout_id++;
+                    while((res == ZB_ALARM_ANY_PARAM) || (res == ZB_ALARM_ALL_CB))
+                        res = g_timeout_id++;
+                    return res;
+                }
+
                 generic_read_cb_t internal_callback;
                 uint16_t cluster_id = 0xFFFF;
+                uint8_t timeout_id = kNoTimeout;
                 uint8_t seq_num = ZB_ZDO_INVALID_TSN;
                 struct{
                     frame_direction_t expected_direction : 1 = {};
@@ -814,14 +825,15 @@ namespace zbm
                 zb_zcl_addr_t dest_addr;
 
                 void free() { 
-                    cluster_id = 0xFFFF; 
                     if (bits.timeout_armed)
                     {
                         bits.timeout_armed = false;
-                        zigbee_schedule_alarm_cancel(on_send_read_attr_timeout, seq_num);
+                        zigbee_schedule_alarm_cancel(on_send_read_attr_timeout, timeout_id);
                     }
+                    cluster_id = 0xFFFF; 
                     seq_num = ZB_ZDO_INVALID_TSN;
                     buf = ZB_BUF_INVALID;
+                    timeout_id = kNoTimeout;
                     internal_callback = {};
                 }
                 bool is_free() const { return cluster_id == 0xFFFF; }
@@ -831,6 +843,7 @@ namespace zbm
                     assert(is_free() && "Entry not free");
                     cluster_id = _cluster_id;
                     bits.expected_direction = direction;
+                    timeout_id = next_timeout_id();
                 }
             };
 
@@ -930,12 +943,12 @@ namespace zbm
                 g_PreAllocBufs.deallocate(buf);
             }
 
-            static void on_send_read_attr_timeout(uint8_t seq_num)
+            static void on_send_read_attr_timeout(uint8_t timeout_id)
             {
                 for(size_t i = 0; i < kMaxReadAttributeRequests; ++i)
                 {
                     auto &req = g_IssuedAttributeReads[i];
-                    if (!req.is_free() && (req.seq_num == seq_num) && req.bits.timeout_armed)
+                    if (!req.is_free() && (req.timeout_id == timeout_id) && req.bits.timeout_armed)
                     {
                         //cannot deallocate, buffer is still owned by ZBOSS
                         //g_PreAllocBufs.deallocate(cmd.buf);
