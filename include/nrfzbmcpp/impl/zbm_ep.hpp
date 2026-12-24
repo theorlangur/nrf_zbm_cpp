@@ -431,6 +431,7 @@ namespace zbm
                         r.free();//command was sent but cannot create a an alarm - tough luck, read won't be processed then
                         return ZB_ZCL_STATUS_FAIL;
                     }
+                    r.bits.timeout_armed = true;
                 }
                 
                 return ZB_ZCL_STATUS_SUCCESS;
@@ -802,15 +803,24 @@ namespace zbm
                 generic_read_cb_t internal_callback;
                 uint16_t cluster_id = 0xFFFF;
                 uint8_t seq_num = ZB_ZDO_INVALID_TSN;
-                frame_direction_t expected_direction;
+                union{
+                    uint8_t u8flags = 0;
+                    struct{
+                        frame_direction_t expected_direction : 1;
+                        uint8_t timeout_armed : 1;
+                    }bits;
+                };
                 zb_bufid_t buf = ZB_BUF_INVALID;
                 uint8_t dst_ep = 0;
                 zb_zcl_addr_t dest_addr;
 
                 void free() { 
                     cluster_id = 0xFFFF; 
-                    if (seq_num != ZB_ZDO_INVALID_TSN)
+                    if (bits.timeout_armed)
+                    {
                         zigbee_schedule_alarm_cancel(on_send_read_attr_timeout, seq_num);
+                        bits.timeout_armed = false;
+                    }
                     seq_num = ZB_ZDO_INVALID_TSN;
                     buf = ZB_BUF_INVALID;
                     internal_callback = {};
@@ -821,7 +831,7 @@ namespace zbm
                 {
                     assert(is_free() && "Entry not free");
                     cluster_id = _cluster_id;
-                    expected_direction = direction;
+                    bits.expected_direction = direction;
                 }
             };
 
@@ -885,7 +895,7 @@ namespace zbm
                 {
                     auto &req = g_IssuedAttributeReads[i];
                     if ((req.cluster_id == cmd_info->cluster_id) 
-                            && (cmd_info->cmd_direction == (uint8_t)req.expected_direction) 
+                            && (cmd_info->cmd_direction == (uint8_t)req.bits.expected_direction) 
                             && (cmd_info->seq_number == req.seq_num)
                             && (req.dst_ep == cmd_info->addr_data.common_data.src_endpoint)
                             && response_address_matches(req, cmd_info->addr_data.common_data.source))
@@ -931,6 +941,7 @@ namespace zbm
                         //cannot deallocate, buffer is still owned by ZBOSS
                         //g_PreAllocBufs.deallocate(cmd.buf);
                         auto cb = std::move(req.internal_callback);
+                        req.bits.timeout_armed = false;
                         req.free();
                         cb(ZB_BUF_INVALID, (int)i, std::unexpected(RET_TIMEOUT));
                         return;
