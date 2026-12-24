@@ -155,7 +155,7 @@ namespace zbm{
                 m_pTable(src.m_pTable)
                 ,m_pInvoker(src.m_pInvoker)
             {
-                if (m_pTable->m_Copy)
+                if (m_pTable && m_pTable->m_Copy)
                     m_pTable->m_Copy(m_Storage, src.m_Storage);
                 else
                 {
@@ -168,7 +168,7 @@ namespace zbm{
                 m_pTable(src.m_pTable)
                 ,m_pInvoker(src.m_pInvoker)
             {
-                if (m_pTable->m_Move)
+                if (m_pTable && m_pTable->m_Move)
                     m_pTable->m_Move(m_Storage, std::move(src.m_Storage));
                 else
                 {
@@ -179,17 +179,25 @@ namespace zbm{
 
             fixed_function_t& operator=(const fixed_function_t &src)
             {
+                if (m_pTable && m_pTable->m_Dtr)
+                    m_pTable->m_Dtr(m_Storage);
+
                 m_pTable = src.m_pTable;
                 m_pInvoker = src.m_pInvoker;
-                m_pTable->m_Copy(m_Storage, src.m_Storage);
+                if (m_pTable && m_pTable->m_Copy)
+                    m_pTable->m_Copy(m_Storage, src.m_Storage);
                 return *this;
             }
 
             fixed_function_t& operator=(fixed_function_t &&src)
             {
+                if (m_pTable && m_pTable->m_Dtr)
+                    m_pTable->m_Dtr(m_Storage);
+
                 m_pTable = src.m_pTable;
                 m_pInvoker = src.m_pInvoker;
-                m_pTable->m_Move(m_Storage, src.m_Storage);
+                if (m_pTable && m_pTable->m_Move)
+                    m_pTable->m_Move(m_Storage, src.m_Storage);
                 return *this;
             }
 
