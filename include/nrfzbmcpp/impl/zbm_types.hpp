@@ -7,6 +7,7 @@ extern "C" {
 }
 #include <zigbee/zigbee_error_handler.h>
 
+#include <cstring>
 #include <type_traits>
 #include <meta>
 #include <ranges>
@@ -157,6 +158,25 @@ namespace zbm
         zb_zcl_parsed_hdr_t *cmd_info;
         uint8_t param;
     };
+
+    bool operator==(zb_zcl_addr_t const& a1, zb_zcl_addr_t const& a2)
+    {
+        if (a1.addr_type != a2.addr_type)
+            return false;
+        switch(a1.addr_type)
+        {
+            case ZB_ZCL_ADDR_TYPE_SHORT:
+                return a1.u.short_addr == a2.u.short_addr;
+            case ZB_ZCL_ADDR_TYPE_SRC_ID_GPD:
+                return a1.u.src_id == a2.u.src_id;
+            case ZB_ZCL_ADDR_TYPE_IEEE:
+            case ZB_ZCL_ADDR_TYPE_IEEE_GPD:
+                return std::memcmp(a1.u.ieee_addr, a2.u.ieee_addr, sizeof(a1.u.ieee_addr)) == 0;
+            default:
+                ZB_ASSERT(false);
+                return false;
+        }
+    }
 }
 
 #endif

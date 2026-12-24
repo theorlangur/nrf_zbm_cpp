@@ -369,6 +369,14 @@ namespace zbm
                 constexpr auto const_cluster_a = has_counterpart_cluster(attribute_refls...[0]);
                 static_assert(const_cluster_a, "This endpoint doesn't have a proper counterpart cluster (server or client)");
 
+                switch(mode)
+                {
+                    case addr_mode_t::Dst16EP:
+                    case addr_mode_t::Dst64EP:
+                    default:
+                        return ZB_ZCL_STATUS_FAIL;
+                }
+
                 //3. form request
                 auto req_slot = find_free_read_attribute_request_slot();
                 if (!req_slot)
@@ -396,6 +404,21 @@ namespace zbm
                 }
                 r.buf = b;
                 r.seq_num = ZCL_CTX().seq_number;
+                switch(mode)
+                {
+                    case addr_mode_t::Dst16EP:
+                        r.dest_addr.addr_type = ZB_ZCL_ADDR_TYPE_SHORT;
+                        r.dest_addr.u.short_addr = addr.addr_short;
+                        break;
+                    case addr_mode_t::Dst64EP:
+                        r.dest_addr.addr_type = ZB_ZCL_ADDR_TYPE_IEEE;
+                        std::memcpy(r.dest_addr.u.ieee_addr, addr.addr_long, sizeof(r.dest_addr.u.ieee_addr));
+                        break;
+                    default:
+                        //not supported
+                        ZB_ASSERT(false);
+                        break;
+                }
 
                 //4. start timeout timer
                 if constexpr (cfg.timeout)
@@ -582,8 +605,11 @@ namespace zbm
                 if (b == ZB_BUF_INVALID)
                     return std::nullopt;
                 issued_cmd_t *pIssued = find_free_issued_cmd_entry();
-                ZB_ASSERT(pIssued);//size of issued array and pre-allocated are the same
-                                   //so it must be valid
+                if (!pIssued)
+                {
+                    g_PreAllocBufs.deallocate(b);
+                    return std::nullopt;
+                }
 
                 auto kTimeout = cfg.timeout_ms == kCmdTimeoutDefault ? cmd_a.timeout_ms : cfg.timeout_ms;
 
@@ -738,6 +764,7 @@ namespace zbm
                 frame_direction_t expected_direction;
                 zb_bufid_t buf = ZB_BUF_INVALID;
                 zb_bufid_t timeout_buf = ZB_BUF_INVALID;
+                zb_zcl_addr_t dest_addr;
 
                 void free() { 
                     cluster_id = 0xFFFF; 
@@ -779,7 +806,10 @@ namespace zbm
                 for(size_t i = 0; i < kMaxReadAttributeRequests; ++i)
                 {
                     auto &req = g_IssuedAttributeReads[i];
-                    if ((req.cluster_id == cmd_info->cluster_id) && (cmd_info->cmd_direction == (uint8_t)req.expected_direction) && (cmd_info->seq_number == req.seq_num))
+                    if ((req.cluster_id == cmd_info->cluster_id) 
+                            && (cmd_info->cmd_direction == (uint8_t)req.expected_direction) 
+                            && (cmd_info->seq_number == req.seq_num)
+                            && (req.dest_addr == cmd_info->addr_data.common_data.source))
                     {
                         auto cb = std::move(req.internal_callback);
                         req.free();//so that it could be re-used in the callback if needed
