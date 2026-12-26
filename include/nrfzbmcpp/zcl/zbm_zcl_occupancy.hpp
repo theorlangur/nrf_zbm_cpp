@@ -13,7 +13,7 @@ namespace zbm
         /* Basic attributes                                                   */
         /**********************************************************************/
         struct 
-            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_OCCUPANCY_SENSING}]]
+            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_OCCUPANCY_SENSING, .rev = ZB_ZCL_OCCUPANCY_SENSING_CLUSTER_REVISION_DEFAULT}]]
             occupancy_t
         {
             enum sensor_type_t: uint8_t { PIR = 0, Ultrasonic = 1, PIRandUltrasonic = 2, PhysicalContact = 3 };

@@ -8,7 +8,7 @@ namespace zbm
     namespace zcl
     {
         struct 
-            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_BASIC}]]
+            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_BASIC, .rev = ZB_ZCL_BASIC_CLUSTER_REVISION_DEFAULT}]]
             basic_min_t
         {
             enum PowerSource: zb_uint8_t
@@ -73,7 +73,7 @@ namespace zbm
         };
 
         struct 
-            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_BASIC, .role=role_t::Client}]]
+            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_BASIC, .rev = ZB_ZCL_BASIC_CLUSTER_REVISION_DEFAULT, .role=role_t::Client}]]
             basic_client_t
         {
             [[=cmd_out_a{ZB_ZCL_CMD_BASIC_RESET_ID}]]

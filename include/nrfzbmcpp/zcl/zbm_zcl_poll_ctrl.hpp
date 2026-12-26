@@ -26,7 +26,7 @@ namespace zbm
         //with all necessary commands received/generated
         static constexpr uint16_t kZB_ZCL_CLUSTER_ID_POLL_CTRL = 0x0020;
         struct 
-            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POLL_CTRL, .pre_init=ZB_ZCL_CLUSTER_ID_POLL_CONTROL_SERVER_ROLE_INIT}]]
+            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POLL_CTRL, .rev = ZB_ZCL_POLL_CONTROL_CLUSTER_REVISION_DEFAULT, .pre_init=ZB_ZCL_CLUSTER_ID_POLL_CONTROL_SERVER_ROLE_INIT}]]
             poll_ctrl_basic_old_t
         {
             [[=attribute_a{.id = ZB_ZCL_ATTR_POLL_CONTROL_CHECKIN_INTERVAL_ID, .a = access_t::RW}]]
@@ -59,7 +59,7 @@ namespace zbm
         };
 
         struct 
-            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POLL_CTRL}]]
+            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POLL_CTRL, .rev = ZB_ZCL_POLL_CONTROL_CLUSTER_REVISION_DEFAULT}]]
             poll_ctrl_basic_t
         {
             [[=attribute_a{.id = ZB_ZCL_ATTR_POLL_CONTROL_CHECKIN_INTERVAL_ID, .a = access_t::RW}]]
@@ -94,7 +94,7 @@ namespace zbm
         };
 
         struct 
-            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POLL_CTRL, .handler=^^poll_ctrl_impl::handler, .unique = true}]]
+            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POLL_CTRL, .rev = ZB_ZCL_POLL_CONTROL_CLUSTER_REVISION_DEFAULT, .handler=^^poll_ctrl_impl::handler, .unique = true}]]
             poll_ctrl_basic_auto_t: poll_ctrl_basic_t
         {
             [[=cmd_in_a{ZB_ZCL_CMD_POLL_CONTROL_CHECK_IN_RESPONSE_ID}]]
@@ -128,7 +128,7 @@ namespace zbm
         using poll_ctrl_manual_t = poll_ctrl_tpl_t<poll_ctrl_basic_manual_t>;
 
         struct 
-            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POLL_CTRL, .role=role_t::Client}]]
+            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POLL_CTRL, .rev = ZB_ZCL_POLL_CONTROL_CLUSTER_REVISION_DEFAULT, .role=role_t::Client}]]
             poll_ctrl_client_t
         {
             [[=cmd_in_a{ZB_ZCL_CMD_POLL_CONTROL_CHECK_IN_ID}]]

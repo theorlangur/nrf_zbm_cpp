@@ -10,7 +10,7 @@ namespace zbm
         static constexpr uint16_t kZB_ZCL_CLUSTER_ID_POWER_CFG = 0x0001;
 
         struct 
-            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POWER_CFG}]]
+            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POWER_CFG, .rev = ZB_ZCL_POWER_CONFIG_CLUSTER_REVISION_DEFAULT}]]
             power_cfg_mains_info_t
         {
             [[=attribute_a{.id = 0}]]
@@ -45,7 +45,7 @@ namespace zbm
         };
 
         struct 
-            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POWER_CFG}]]
+            [[=cluster_a{.id = kZB_ZCL_CLUSTER_ID_POWER_CFG, .rev = ZB_ZCL_POWER_CONFIG_CLUSTER_REVISION_DEFAULT}]]
             power_cfg_battery_info_t
         {
             [[=attribute_a{.id = 0x20, .a = access_t::RP}]]

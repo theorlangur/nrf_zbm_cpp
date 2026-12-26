@@ -198,7 +198,7 @@ namespace zbm
             attributes{
                 {
                     .id = ZB_ZCL_ATTR_GLOBAL_CLUSTER_REVISION_ID, 
-                    .type = (zb_uint8_t)type_t::Invalid, 
+                    .type = (zb_uint8_t)type_t::U16, 
                     .access = (zb_uint8_t)access_t::Read, 
                     .manuf_code = ZB_ZCL_NON_MANUFACTURER_SPECIFIC, 
                     .data_p = &rev

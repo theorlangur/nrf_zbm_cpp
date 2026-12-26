@@ -7,17 +7,17 @@ namespace zbm
 {
     namespace zcl
     {
-        template<uint16_t ClusterID>
+        template<uint16_t ClusterID, uint16_t ClusterRev = 1>
         struct 
-            [[=cluster_a{.id = ClusterID}]]
+            [[=cluster_a{.id = ClusterID, .rev = ClusterRev}]]
             measure_tpl_basic_t
         {
             [[=attribute_a{.id = 0, .a = access_t::RP}]]
             zb_int16_t measured_value{};
         };
 
-        template<uint16_t ClusterID>
-        struct measure_tpl_t: measure_tpl_basic_t<ClusterID>
+        template<uint16_t ClusterID, uint16_t ClusterRev = 1>
+        struct measure_tpl_t: measure_tpl_basic_t<ClusterID, ClusterRev>
         {
             [[=attribute_a{.id = 1}]]
             int16_t min_measured_value;
@@ -26,24 +26,24 @@ namespace zbm
             int16_t max_measured_value;
         };
 
-        template<uint16_t ClusterID>
-        struct measure_tpl_ext_t: measure_tpl_t<ClusterID>
+        template<uint16_t ClusterID, uint16_t ClusterRev = 1>
+        struct measure_tpl_ext_t: measure_tpl_t<ClusterID, ClusterRev>
         {
             [[=attribute_a{.id = 3}]]
             int16_t tolerance;
         };
 
-        template<uint16_t ClusterID>
+        template<uint16_t ClusterID, uint16_t ClusterRev = 1>
         struct 
-            [[=cluster_a{.id = ClusterID}]]
+            [[=cluster_a{.id = ClusterID, .rev = ClusterRev}]]
             measure_tpl_basic_unsigned_t
         {
             [[=attribute_a{.id = 0, .a = access_t::RP}]]
             uint16_t measured_value{};
         };
 
-        template<uint16_t ClusterID>
-        struct measure_tpl_unsigned_t: measure_tpl_basic_unsigned_t<ClusterID>
+        template<uint16_t ClusterID, uint16_t ClusterRev = 1>
+        struct measure_tpl_unsigned_t: measure_tpl_basic_unsigned_t<ClusterID, ClusterRev>
         {
             [[=attribute_a{.id = 1}]]
             uint16_t min_measured_value;
@@ -52,8 +52,8 @@ namespace zbm
             uint16_t max_measured_value;
         };
 
-        template<uint16_t ClusterID>
-        struct measure_tpl_ext_unsigned_t: measure_tpl_unsigned_t<ClusterID>
+        template<uint16_t ClusterID, uint16_t ClusterRev = 1>
+        struct measure_tpl_ext_unsigned_t: measure_tpl_unsigned_t<ClusterID, ClusterRev>
         {
             [[=attribute_a{.id = 3}]]
             uint16_t tolerance;

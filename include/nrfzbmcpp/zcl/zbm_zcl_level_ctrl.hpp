@@ -13,7 +13,7 @@ namespace zbm
         };
 
         struct 
-            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL}]]
+            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL, .rev = ZB_ZCL_LEVEL_CONTROL_CLUSTER_REVISION_DEFAULT}]]
             level_ctrl_t: level_ctrl_common_t
         {
             [[=attribute_a{.id = ZB_ZCL_ATTR_LEVEL_CONTROL_CURRENT_LEVEL_ID, .a = access_t::RPS}]]
@@ -51,7 +51,7 @@ namespace zbm
         };
 
         struct 
-            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL, .role = role_t::Client}]]
+            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_LEVEL_CONTROL, .rev = ZB_ZCL_LEVEL_CONTROL_CLUSTER_REVISION_DEFAULT, .role = role_t::Client}]]
             level_ctrl_client_t: level_ctrl_common_t
         {
             [[=cmd_out_a{{.id = ZB_ZCL_CMD_LEVEL_CONTROL_MOVE_TO_LEVEL}}]]

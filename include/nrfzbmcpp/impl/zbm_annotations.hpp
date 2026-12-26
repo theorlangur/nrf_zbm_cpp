@@ -62,7 +62,7 @@ namespace zbm
     struct cluster_a
     {
         zb_uint16_t id;
-        zb_uint16_t rev = 0;
+        zb_uint16_t rev = 1;
         role_t        role = role_t::Server;
         zb_uint16_t manuf_code = ZB_ZCL_MANUF_CODE_INVALID;
         void (*pre_init)() = nullptr;

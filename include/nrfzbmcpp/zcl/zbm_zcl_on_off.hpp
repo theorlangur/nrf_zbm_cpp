@@ -8,7 +8,7 @@ namespace zbm
     namespace zcl
     {
         struct 
-            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_ON_OFF}]]
+            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_ON_OFF, .rev = ZB_ZCL_ON_OFF_CLUSTER_REVISION_DEFAULT}]]
             on_off_server_t
         {
             [[=attribute_a{.id = ZB_ZCL_ATTR_ON_OFF_ON_OFF_ID, .a = access_t::RPS}]]
@@ -53,7 +53,7 @@ namespace zbm
         };
 
         struct 
-            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_ON_OFF, .role = role_t::Client}]]
+            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_ON_OFF, .rev = ZB_ZCL_ON_OFF_CLUSTER_REVISION_DEFAULT, .role = role_t::Client}]]
             on_off_client_t
         {
             [[=cmd_out_a{{.id = ZB_ZCL_CMD_ON_OFF_OFF_ID}}]]

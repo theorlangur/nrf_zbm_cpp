@@ -20,7 +20,7 @@ namespace zbm
         };
 
         struct 
-            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_IDENTIFY}]]
+            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_IDENTIFY, .rev = ZB_ZCL_IDENTIFY_CLUSTER_REVISION_DEFAULT}]]
             identify_t: identify_common_t
         {
             //hook on write to start/stop identify process
@@ -41,7 +41,7 @@ namespace zbm
         };
 
         struct 
-            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_IDENTIFY, .role=role_t::Client}]]
+            [[=cluster_a{.id = ZB_ZCL_CLUSTER_ID_IDENTIFY, .rev = ZB_ZCL_IDENTIFY_CLUSTER_REVISION_DEFAULT, .role=role_t::Client}]]
             identify_client_t: identify_common_t
         {
             [[=cmd_in_a{ZB_ZCL_CMD_IDENTIFY_IDENTIFY_QUERY_RSP_ID}]]
