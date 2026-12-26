@@ -291,8 +291,7 @@ namespace zbm
         std::vector<cluster_with_annotation> clusters;
         for(auto mem_cluster : mems)
         {
-            auto cluster_type = std::meta::type_of(mem_cluster);
-            auto cluster_annotations = get_cluster_annotation(cluster_type);//std::meta::annotations_of_with_type(cluster_type, ^^zbm::cluster_a);
+            auto cluster_annotations = get_cluster_annotation(mem_cluster);
             if (cluster_annotations)
                 clusters.emplace_back(mem_cluster, *cluster_annotations);
         }
