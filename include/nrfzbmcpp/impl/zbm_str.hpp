@@ -228,13 +228,14 @@ namespace zbm
 
         template<class T, size_t M, size_t...idx>
         constexpr bin_t(std::index_sequence<idx...>, std::array<T, M> const &n):
-            data{ M-1, n[idx]... }
+            data{ M, n[idx]... }
         {
+            static_assert(M < N, "Binary data is too big");
         }
 
         template<class T, size_t M>
         constexpr bin_t(std::array<T, M> const& n):
-            bin_t(std::make_index_sequence<M-1>(), n)
+            bin_t(std::make_index_sequence<M>(), n)
         {
         }
 
@@ -243,15 +244,15 @@ namespace zbm
         {
         }
 
-        size_t size() const { return N - 1; }
-        std::span<const uint8_t> sv() const { return {data + 1, N - 1}; }
+        size_t size() const { return data[0]; }
+        std::span<const uint8_t> sv() const { return {data + 1, size()}; }
 
         template<size_t M>
         bin_t<N>& operator=(std::array<uint8_t, M> const& n)
         {
-            static_assert(M <= N, "String literal is too big");
-            data[0] = M - 1;
-            std::memcpy(data + 1, &n, M - 1);
+            static_assert(M < N, "String literal is too big");
+            data[0] = M;
+            std::memcpy(data + 1, n.data(), M);
             return *this;
         }
 
