@@ -234,7 +234,7 @@ namespace zbm
                 if (start_fast_poll)
                 {
                     if (fast_poll_timeout == 0) fast_poll_timeout = cluster.fast_poll_timeout;
-                    zb_zdo_pim_set_fast_poll_timeout(fast_poll_timeout);
+                    zb_zdo_pim_set_fast_poll_timeout(ZB_QUARTERECONDS_TO_MSEC(fast_poll_timeout));
                     zb_zdo_pim_start_fast_poll(0);
                 }
                 return {};
