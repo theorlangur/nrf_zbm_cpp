@@ -414,23 +414,29 @@ namespace zbm
                     return n + 2;
                 }
                 bool neg;
+                std::make_unsigned_t<T> mag = v;
                 if constexpr (std::is_signed_v<T>)
                 {
                     neg = v < 0;
                     if (neg)
-                        v = -v;
+                    {
+                        if (std::numeric_limits<T>::min() == v)
+                            mag = std::make_unsigned_t<T>(v);
+                        else
+                            mag = -v;
+                    }
                 }else
                     neg = false;
 
-                char t[16];
+                char t[22];
                 constexpr uint8_t n = std::size(t);
-                t[15] = '0';
-                uint8_t d = v == 0 ? 1 : 0;
+                t[21] = '0';
+                uint8_t d = mag == 0 ? 1 : 0;
 
-                while(v)
+                while(mag)
                 {
-                    t[n - ++d] = '0' + (v % 10);
-                    v /= 10;
+                    t[n - ++d] = '0' + (mag % 10);
+                    mag /= 10;
                 }
 
                 if constexpr (std::is_signed_v<T>)
