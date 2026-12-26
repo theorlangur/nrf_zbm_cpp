@@ -5,6 +5,17 @@
 
 namespace zbm
 {
+    template<std::meta::info cluster_ref, std::meta::info cluster_mem, std::meta::info ep_mem_decl>
+    consteval uint8_t get_cluster_handling_needs()
+    {
+        using cluster_desc_t = typename [:std::meta::substitute(^^cluster_t, {
+                std::meta::reflect_constant(cluster_ref),
+                std::meta::reflect_constant(cluster_mem)
+                }):];
+        return cluster_desc_t::template get_handling_needs_for_ep<ep_mem_decl>();
+    }
+
+    template<std::meta::info dev_data_ref>
     consteval std::vector<cluster_global_info_t> analyze_global_cluster_info(auto ep_info_list)
     {
         std::vector<cluster_global_info_t> res;
@@ -17,39 +28,16 @@ namespace zbm
             }
             return res.end();
         };
-        for(auto ei : ep_info_list)
+        static constexpr auto ep_list = std::define_static_array(extract_ep_from_device(dev_data_ref));
+        template for(constexpr auto ei : ep_list)
         {
-            std::meta::info ep_type_refl = std::meta::type_of(ei.ep);
-            auto cluster_list = extract_clusters_from_ep(ep_type_refl);
-            for(auto ci : cluster_list)
+            constexpr auto ep_type_refl = std::meta::remove_cvref(std::meta::type_of(ei.ep));
+            static constexpr auto cluster_list = std::define_static_array(extract_clusters_from_ep(ep_type_refl));
+            template for(constexpr auto ci : cluster_list)
             {
-                auto in_cmds = extract_incoming_commands_from_cluster(ci.cluster);
-                bool needs_add_handler = false;
-                if (!in_cmds.empty())
-                    needs_add_handler = true;
-                if (!needs_add_handler)
-                {
-                    auto attrs = extract_attributes_from_cluster(ci.cluster);
-                    for(auto ai : attrs)
-                    {
-                        if ((ai.annotation.a & access_t::Write) && ai.annotation.validator)
-                        {
-                            needs_add_handler = true;
-                            break;
-                        }
-                    }
-                }
-                if (!needs_add_handler)
-                {
-                    //clusters with auto-saved attributes need a write hook as well
-                    auto persist_attrs = extract_persisted_attributes(ci.cluster);
-                    for(auto pa : persist_attrs)
-                        if (pa.persist.autosave)
-                        {
-                            needs_add_handler = true;
-                            break;
-                        }
-                }
+                constexpr auto cluster_ref = std::meta::reflect_object([:dev_data_ref:].[:ei.ep:].[:ci.cluster:]);
+                auto needs = get_cluster_handling_needs<cluster_ref, ci.cluster, ei.ep>();
+                bool needs_add_handler = needs != 0;
 
                 if (needs_add_handler)
                 {
@@ -66,11 +54,11 @@ namespace zbm
         return res;
     }
 
-    template<size_t N>
+    template<std::meta::info dev_data_ref, size_t N>
     consteval cluster_global_info_list_t<N> get_global_cluster_info_as_array(auto ep_info_list)
     {
         cluster_global_info_list_t<N> res;
-        auto global_info_list = analyze_global_cluster_info(ep_info_list);
+        auto global_info_list = analyze_global_cluster_info<dev_data_ref>(ep_info_list);
         for(size_t i = 0; i < global_info_list.size(); ++i)
             res[i] = global_info_list[i];
         return res;
@@ -95,8 +83,8 @@ namespace zbm
     struct device_full_t
     {
         static constexpr auto ep_info_list = define_static_array(extract_ep_from_device(dev_data_ref));
-        static constexpr auto global_info_list = define_static_array(analyze_global_cluster_info(ep_info_list));
-        static constexpr auto global_info_list_array = get_global_cluster_info_as_array<global_info_list.size()>(ep_info_list); 
+        static constexpr auto global_info_list = define_static_array(analyze_global_cluster_info<dev_data_ref>(ep_info_list));
+        static constexpr auto global_info_list_array = get_global_cluster_info_as_array<dev_data_ref, global_info_list.size()>(ep_info_list);
         static constexpr auto ep_list = get_all_ep_ref<dev_data_ref>();
 
         template<size_t I>

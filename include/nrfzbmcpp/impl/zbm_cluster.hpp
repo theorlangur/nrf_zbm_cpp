@@ -16,7 +16,7 @@ namespace zbm
     {
         using cluster_desc_t = [:std::meta::remove_cvref(std::meta::type_of(cluster_r)):];
         constexpr auto i = cluster_desc_t::g_ClusterA;
-        return i.pre_init || cluster_desc_t::template has_any_cmd_in_initialized<ep_mem_decl>() || (cluster_desc_t::attributes_want_check() > 0) || cluster_desc_t::has_auto_saved_attributes();
+        return i.pre_init || (cluster_desc_t::template get_handling_needs_for_ep<ep_mem_decl>() != 0);
     }
 
     constexpr static  uint8_t kNeedsValueChecker = 0x01;
@@ -178,11 +178,24 @@ namespace zbm
             return false;
         }
 
+        consteval static uint8_t get_mask_need_value_checker() { return (attributes_want_check() > 0) ? kNeedsValueChecker : 0; }
+        consteval static uint8_t get_mask_need_write_hook() { return (cluster_impl::check_handler_for_hook_type<g_ClusterA.handler>().hooks > 0
+                            || has_auto_saved_attributes()) ? kNeedsWriteHook : 0; }
+
+        template<std::meta::info ep_mem_decl, typename Dummy = void>
+        consteval static uint8_t get_handling_needs_for_ep()
+        {
+            return (has_any_cmd_in_initialized<ep_mem_decl, Dummy>() ? kNeedsCmdHandler : 0)
+                + get_mask_need_value_checker()
+                + get_mask_need_write_hook()
+                ;
+        }
+
         consteval static uint8_t get_handling_needs()
         {
             return (cmd_info_t::N_cmd_in > 0) * kNeedsCmdHandler 
-                + (attributes_want_check() > 0) * kNeedsValueChecker
-                + ((cluster_impl::check_handler_for_hook_type<g_ClusterA.handler>().hooks > 0 || has_auto_saved_attributes()) ? kNeedsWriteHook : 0)
+                + get_mask_need_value_checker()
+                + get_mask_need_write_hook()
                 ;
         }
 
