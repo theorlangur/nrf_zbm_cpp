@@ -117,13 +117,14 @@ namespace zbm
 
             void handler::stop()
             {
-                uint8_t no_resp_param, check_in_param;
-                zb_schedule_alarm_cancel(callback_to<&handler::on_no_response>, ZB_ALARM_ANY_PARAM, &no_resp_param);
-                zb_schedule_alarm_cancel(callback_to<&handler::send_check_in>, ZB_ALARM_ANY_PARAM, &check_in_param);
-                if (no_resp_param != 0)
-                    zb_buf_free(no_resp_param);
-                if (check_in_param != 0)
+                uint8_t no_resp_param = 0; //ep ID actually, not a buffer ID
+                uint8_t check_in_param = 0;
+                auto ret = zb_schedule_alarm_cancel(callback_to<&handler::on_no_response>, ZB_ALARM_ANY_PARAM, &no_resp_param);
+                ZB_ASSERT((ret == RET_OK) || (ret == RET_NOT_FOUND));
+                ret = zb_schedule_alarm_cancel(callback_to<&handler::send_check_in>, ZB_ALARM_ANY_PARAM, &check_in_param);
+                if ((ret == RET_OK) && (check_in_param != 0))
                     zb_buf_free(check_in_param);
+                ZB_ASSERT((ret == RET_OK) || (ret == RET_NOT_FOUND));
             }
 
             void handler::send_check_in(uint8_t buf)
