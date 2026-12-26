@@ -187,6 +187,11 @@ namespace zbm
         { h.init() };
     };
 
+    template<class H>
+    concept cluster_handler_can_init_with_ep = requires(H h, uint8_t ep){
+        { h.init(ep) };
+    };
+
     template<std::meta::info ep_ref>
     struct cluster_handler_factory_t
     {
@@ -592,7 +597,9 @@ namespace zbm
 
                 template for(constexpr auto m : std::define_static_array(std::meta::nonstatic_data_members_of(^^handlers_t, std::meta::access_context::current())))
                 {
-                    if constexpr (cluster_handler_can_init<typename [:std::meta::type_of(m):]>)
+                    if constexpr (cluster_handler_can_init_with_ep<typename [:std::meta::type_of(m):]>)
+                        handlers.[:m:].init(epa.ep);
+                    else if constexpr (cluster_handler_can_init<typename [:std::meta::type_of(m):]>)
                         handlers.[:m:].init();
                 }
             }
