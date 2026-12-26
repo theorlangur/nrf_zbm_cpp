@@ -333,7 +333,7 @@ namespace zbm
         }
 
         zb_zcl_parsed_hdr_t *cmd_info = ZB_BUF_GET_PARAM(param, zb_zcl_parsed_hdr_t);
-        cmd_handling_result_t r;
+        cmd_handling_result_t r{RET_NOT_IMPLEMENTED, true};
         if (cmd_info->addr_data.common_data.dst_endpoint != ep)
         {
             ZB_ASSERT(i.id == cmd_info->cluster_id);
