@@ -24,31 +24,16 @@ namespace zbm
     constexpr static  uint8_t kNeedsWriteHook = 0x04;
     constexpr static  uint8_t kNeedsAll = kNeedsValueChecker | kNeedsCmdHandler | kNeedsWriteHook;
 
-    template<uint8_t kNeeds>
-    struct additional_cluster_handlers_factory_t
-    {
-        struct additional_cluster_handlers_base_t;
-        consteval{
-            static_assert(!(kNeeds & ~kNeedsAll), "Invalid configuration of the additional cluster handlers");
-            std::vector<std::meta::info> members;
-            if (kNeeds & kNeedsValueChecker)
-                members.push_back(std::meta::data_member_spec(^^zb_zcl_cluster_check_value_t, {.name = "checker"}));
-            if (kNeeds & kNeedsCmdHandler)
-                members.push_back(std::meta::data_member_spec(^^zb_zcl_cluster_handler_t, {.name = "cmd_handler"}));
-            if (kNeeds & kNeedsWriteHook)
-                members.push_back(std::meta::data_member_spec(^^zb_zcl_cluster_write_attr_hook_t, {.name = "write_hook"}));
-            std::meta::define_aggregate(^^additional_cluster_handlers_base_t, members);
-        };
-        struct additional_cluster_handlers_t: additional_cluster_handlers_base_t
-        {
-            uint8_t ep=0xff;
-        };
-    };
-
-    template<uint16_t clusterId, uint8_t kNeeds, size_t kMaxEntries>
+    template<uint16_t clusterId, role_t role, size_t kMaxEntries>
     struct reserved_array_additional_cluster_handlers_t
     {
-        using storage_t = typename additional_cluster_handlers_factory_t<kNeeds>::additional_cluster_handlers_t;
+        struct storage_t
+        {
+            zb_zcl_cluster_check_value_t checker;
+            zb_zcl_cluster_handler_t cmd_handler;
+            zb_zcl_cluster_write_attr_hook_t write_hook;
+            uint8_t ep=0xff;
+        };
         storage_t slots[kMaxEntries] = {};
 
         storage_t* add()
@@ -72,8 +57,8 @@ namespace zbm
         }
     };
 
-    template<uint16_t clusterId, uint8_t kNeeds, size_t N>
-    constinit static inline reserved_array_additional_cluster_handlers_t<clusterId, kNeeds, N> g_AdditionalClusterHandlers;
+    template<uint16_t clusterId, role_t role, size_t N>
+    constinit static inline reserved_array_additional_cluster_handlers_t<clusterId, role, N> g_AdditionalClusterHandlers;
 
     using global_error_handler_t = void(*)(zb_ret_t r);
     constinit inline global_error_handler_t g_GlobalErrorHandler = nullptr;
@@ -352,19 +337,16 @@ namespace zbm
             ZB_ASSERT(i.id == cmd_info->cluster_id);
             if constexpr (addHandlingDepth > 0)
             {
-                auto *pSlot = g_AdditionalClusterHandlers<i.id, cluster_desc_t::get_handling_needs(), addHandlingDepth>.find(cmd_info->addr_data.common_data.dst_endpoint);
-                if (!pSlot)
-                {
-                    r.status = RET_NOT_FOUND;
-                    r.processed = true;
-                }else
+                auto *pSlot = g_AdditionalClusterHandlers<i.id, i.role, addHandlingDepth>.find(cmd_info->addr_data.common_data.dst_endpoint);
+                if (!pSlot || !pSlot->cmd_handler)
+                    return ZB_FALSE;//not processed, whatever default handling is should do the job
+                else
                     return pSlot->cmd_handler(param);
             }else
             {
                 //something is terribly wrong
                 ZB_ASSERT(addHandlingDepth > 0);
-                r.status = RET_NOT_FOUND;
-                r.processed = true;
+                return ZB_FALSE;//not processed, whatever default handling is should do the job
             }
         }else
         {
@@ -409,9 +391,11 @@ namespace zbm
         {
             if constexpr (addHandlingDepth > 0)
             {
-                auto *pSlot = g_AdditionalClusterHandlers<i.id, cluster_desc_t::get_handling_needs(), addHandlingDepth>.find(endpoint);
+                auto *pSlot = g_AdditionalClusterHandlers<i.id, i.role, addHandlingDepth>.find(endpoint);
                 if (!pSlot)
                     return RET_ERROR;
+                else if (!pSlot->checker)
+                    return RET_OK;//no checker means 'fine'
                 else
                     return pSlot->checker(attr_id, endpoint, value);
             }else
@@ -453,8 +437,8 @@ namespace zbm
         {
             if constexpr (addHandlingDepth > 0)
             {
-                auto *pSlot = g_AdditionalClusterHandlers<i.id, cluster_desc_t::get_handling_needs(), addHandlingDepth>.find(endpoint);
-                if (!pSlot)
+                auto *pSlot = g_AdditionalClusterHandlers<i.id, i.role, addHandlingDepth>.find(endpoint);
+                if (!pSlot || !pSlot->write_hook)
                     return;
                 else
                     return pSlot->write_hook(endpoint, attr_id, new_value, manuf_code);
@@ -583,17 +567,13 @@ namespace zbm
             {
                 if constexpr (addHandlingDepth > 0)
                 {
-                    constexpr auto kNeeds = cluster_desc_t::get_handling_needs();
-                    auto *pSlot = g_AdditionalClusterHandlers<cluster_id, kNeeds, addHandlingDepth>.add();
+                    auto *pSlot = g_AdditionalClusterHandlers<cluster_id, i.role, addHandlingDepth>.add();
                     if (pSlot)
                     {
                         pSlot->ep = ep;
-                        if constexpr (kNeeds & kNeedsValueChecker)
-                            pSlot->checker = check_val;
-                        if constexpr (kNeeds & kNeedsCmdHandler)
-                            pSlot->cmd_handler = cmd_handler;
-                        if constexpr (kNeeds & kNeedsWriteHook)
-                            pSlot->write_hook = write_hook;
+                        pSlot->checker = check_val;
+                        pSlot->cmd_handler = cmd_handler;
+                        pSlot->write_hook = write_hook;
                     }
                     else if (g_GlobalErrorHandler)
                     {
