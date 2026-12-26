@@ -27,7 +27,7 @@ namespace zbm
         {
             using size_type_t = min_size_type_t<N>::type_t;
             constexpr static int kHighestBit = HighestBitSet(size_type_t(N));
-            constexpr static size_type_t kBufSize = kHighestBit >= 0 ? size_type_t(1) << (kHighestBit + 1) : 0;
+            constexpr static size_t kBufSize = kHighestBit >= 0 ? size_t(1) << (kHighestBit + 1) : 0;
             constexpr static size_type_t kMask = kBufSize - 1;
 
             template<class... Args> requires (N > 0)
