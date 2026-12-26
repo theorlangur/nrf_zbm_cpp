@@ -56,6 +56,22 @@ namespace zbm
         return get_attribute_annotation(attribute_refl).id;
     }
 
+    struct pre_init_vs_custom_cluster_handling_res_t
+    {
+        bool valid = true;
+        static_assert_str_t message;
+    };
+    consteval pre_init_vs_custom_cluster_handling_res_t check_pre_init_vs_custom_cluster_handling(std::meta::info cluster, bool pre_init, bool custom_handling)
+    {
+        pre_init_vs_custom_cluster_handling_res_t res;
+        res.valid = !(pre_init && custom_handling);
+        std::meta::info cluster_type = std::meta::remove_cvref(std::meta::type_of(cluster));
+        res.message = "Cluster ";
+        res.message += std::meta::display_string_of(cluster_type);
+        res.message += " has both: pre-init and a custom handling need. Not allowed";
+        return res;
+    }
+
     template<ep_base_cfg_t cfg, uint8_t ep_id, std::meta::info ep_mem_decl>
     struct ep_base_t
     {
@@ -118,17 +134,37 @@ namespace zbm
                 static constexpr auto cluster_refl = std::meta::reflect_object([:local_clusters_r:].[:m:]);//cluster_t &
                 static constexpr auto cluster_desc_refl = std::meta::remove_cvref(std::meta::type_of(cluster_refl));
                 using cluster_desc_t = typename [:cluster_desc_refl:];
+
+                static constexpr auto pre_init = cluster_desc_t::g_ClusterA.pre_init != nullptr;
+                static constexpr auto needs_handling = cluster_desc_t::template get_handling_needs_for_ep<ep_mem_decl>() != 0;
+                static constexpr auto pre_init_vs_custom_handling = check_pre_init_vs_custom_cluster_handling(cluster_refl, pre_init, needs_handling);
+                static_assert(pre_init_vs_custom_handling.valid, pre_init_vs_custom_handling.message);
+
                 static constexpr auto cluster_init_func = cluster_needs_init<cluster_refl, ep_mem_decl>() ? 
                     &generic_cluster_init<cluster_refl, ep_mem_decl, get_add_depth_for_cluster(add_handlers_per_cluster, cluster_desc_t::g_ClusterA.id, cluster_desc_t::g_ClusterA.role, 0)>
                     : nullptr;
-                clusters_descriptions[i] = zb_zcl_cluster_desc_t{
-                    .cluster_id = ca.annotation.id,
-                    .attr_count = std::size([:local_clusters_r:].[:m:].attributes),
-                    .attr_desc_list = [:local_clusters_r:].[:m:].attributes,
-                    .role_mask = (zb_uint8_t)ca.annotation.role,
-                    .manuf_code = ca.annotation.manuf_code,
-                    .cluster_init = cluster_init_func
-                };
+
+                if constexpr (pre_init)//either-or
+                {
+                    clusters_descriptions[i] = zb_zcl_cluster_desc_t{
+                        .cluster_id = ca.annotation.id,
+                            .attr_count = std::size([:local_clusters_r:].[:m:].attributes),
+                            .attr_desc_list = [:local_clusters_r:].[:m:].attributes,
+                            .role_mask = (zb_uint8_t)ca.annotation.role,
+                            .manuf_code = ca.annotation.manuf_code,
+                            .cluster_init = cluster_desc_t::g_ClusterA.pre_init
+                    };
+                }else
+                {
+                    clusters_descriptions[i] = zb_zcl_cluster_desc_t{
+                        .cluster_id = ca.annotation.id,
+                            .attr_count = std::size([:local_clusters_r:].[:m:].attributes),
+                            .attr_desc_list = [:local_clusters_r:].[:m:].attributes,
+                            .role_mask = (zb_uint8_t)ca.annotation.role,
+                            .manuf_code = ca.annotation.manuf_code,
+                            .cluster_init = cluster_init_func
+                    };
+                }
                 ++i;
             }
         }

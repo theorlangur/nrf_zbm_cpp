@@ -557,8 +557,10 @@ struct my_handler_t
 
 `cluster_a` also supports:
 
-- `pre_init` — a function called before ZBOSS registers the cluster
-  (e.g. `ZB_ZCL_CLUSTER_ID_POLL_CONTROL_SERVER_ROLE_INIT`);
+- `pre_init` — a ZBOSS cluster-init function (e.g.
+  `ZB_ZCL_CLUSTER_ID_POLL_CONTROL_SERVER_ROLE_INIT`). It is mutually exclusive
+  with library-managed commands, validators, write hooks, and autosave; mixing
+  them is a compile-time error;
 - `handler` override for member clusters via `[[=cluster_overide_a{.handler = ...}]]`;
 - `unique = true` — the cluster must not appear more than once across all
   endpoints (compile error otherwise).
