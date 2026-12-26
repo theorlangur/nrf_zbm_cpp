@@ -48,9 +48,9 @@ namespace zbm
                 LOG_INF("restore_long_poll_stop_turbo");
                 zb_zdo_pim_turbo_poll_continuous_leave(0);
                 if constexpr(cfg.pPollCtrl)
-                    zb_zdo_pim_set_long_poll_interval(cfg.pPollCtrl->long_poll_interval * 4 * 1000);
+                    zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(cfg.pPollCtrl->long_poll_interval));
                 else
-                    zb_zdo_pim_set_long_poll_interval(cfg.defaultLongPollInterval * 4 * 1000);
+                    zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(cfg.defaultLongPollInterval));
             }
 
             static void input_cb(struct input_event *evt, void *user_data)
