@@ -34,6 +34,16 @@ namespace zbm
             return {};
         }
 
+        consteval std::meta::info find_static_member_by_name(std::meta::info struct_type, std::string_view name)
+        {
+            struct_type = std::meta::dealias(struct_type);
+            auto mems = std::meta::members_of(struct_type, std::meta::access_context::current());
+            for(auto m : mems)
+                if (std::meta::is_static_member(m) && std::meta::identifier_of(m) == name)
+                    return m;
+            return {};
+        }
+
         consteval std::optional<std::meta::info> get_call_operator_overload(std::meta::info callable_refl)
         {
             for(auto m : std::meta::members_of(callable_refl, std::meta::access_context::current()))
