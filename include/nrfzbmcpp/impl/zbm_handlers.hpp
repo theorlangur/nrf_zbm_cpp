@@ -315,8 +315,12 @@ namespace zbm
             template for(constexpr auto I : std::ranges::views::iota(unsigned(0), range.max - range.min + 1))
             {
                 static constexpr auto filtered_handlers = std::define_static_array(filter_handlers_by_cb_id(I + range.min, std::span{handlers.begin(), handlers.end()}));
-                static constexpr auto filtered_handlers_array = span_to_array<filtered_handlers.size()>(filtered_handlers);
-                mid_storage[I] = &generic_cb_handler<unsigned(I + range.min), filtered_handlers_array>;
+                if constexpr (!filtered_handlers.empty())
+                {
+                    static constexpr auto filtered_handlers_array = span_to_array<filtered_handlers.size()>(filtered_handlers);
+                    mid_storage[I] = &generic_cb_handler<unsigned(I + range.min), filtered_handlers_array>;
+                }else
+                    mid_storage[I] = nullptr;
             }
 
             return mid_storage;
@@ -345,7 +349,9 @@ namespace zbm
                 static constexpr auto cb_id_lookup = details::organize_cb_into_lookup<rng, std::array{handlers...}>();
                 if (pDevParam->device_cb_id >= rng.min && pDevParam->device_cb_id <= rng.max)
                 {
-                    cb_id_lookup[pDevParam->device_cb_id](pDevParam);
+                    auto callback_hanlder = cb_id_lookup[pDevParam->device_cb_id - rng.min];
+                    if (callback_hanlder)
+                        callback_hanlder(pDevParam);
                 }
             }
         }
