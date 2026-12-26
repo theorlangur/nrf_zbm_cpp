@@ -542,11 +542,13 @@ namespace zbm
                         dst(sv);
                         res += sv.size();
                         pBegin = b;
+                        prev = *b++;
                     }
                     else
                     {
                         res += b - pBegin;
                         dst(std::string_view(pBegin, b++));
+                        if (b == e) return std::unexpected(FormatError::InvalidFormatString);
                         //parse format argument
                         bool explicitNumber;
                         size_t targ;
@@ -558,7 +560,8 @@ namespace zbm
                             {
                                 targ = (targ * 10) + (*b++ - '0');
                             }
-                            while(*b >= '0' && *b <='9');
+                            while(b != e && *b >= '0' && *b <='9');
+                            if (b == e) return std::unexpected(FormatError::InvalidFormatString);
                         }else
                         {
                             targ = arg++;
@@ -570,9 +573,9 @@ namespace zbm
                         {
                             if (*b == ':') ++b;
                             auto pFmtBegin = b;
-                            while(*b && *b != '}')
+                            while(b != e && *b && *b != '}')
                                 ++b;
-                            if (*b != '}')
+                            if ((b == e) || *b != '}')
                                 return std::unexpected(FormatError::InvalidFormatString);
                             std::string_view fmtStr(pFmtBegin, b++);
                             if (auto r = format_nth_arg<0>(targ, fmtStr, std::forward<Dest>(dst), std::forward<Args>(args)...); !r)
@@ -583,9 +586,10 @@ namespace zbm
                         }
                         else
                             return std::unexpected{explicitNumber ? FormatError::InvalidFormatArgumentNumber : FormatError::NotEnoughFormatArguments};
+                        prev = 0;
                     }
-                }
-                prev = *b++;
+                }else if (b != e)
+                    prev = *b++;
             }
             if (pBegin != e)
             {
