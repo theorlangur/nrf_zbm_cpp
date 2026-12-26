@@ -210,7 +210,7 @@ namespace zbm
         }
 
         static constexpr type_t type_id() { return type_t::CharStr; }
-        static zb_ret_t validate_value(uint8_t *value) { return *value < N ? RET_OK : RET_OUT_OF_RANGE; }
+        static zb_ret_t validate_value(uint8_t *value) { return *value < N ? RET_OK : RET_ERROR; }
     };
 
     template<char... c>
@@ -283,7 +283,7 @@ namespace zbm
         }
 
         static constexpr type_t type_id() { return type_t::OctetStr; }
-        static zb_ret_t validate_value(uint8_t *value) { return *value < N ? RET_OK : RET_OUT_OF_RANGE; }
+        static zb_ret_t validate_value(uint8_t *value) { return *value < N ? RET_OK : RET_ERROR; }
     };
 
     template<class T, size_t N> requires (std::is_trivially_copyable_v<T>
@@ -356,9 +356,9 @@ namespace zbm
         static zb_ret_t validate_value(uint8_t *value) 
         {
             if (*value > size_bytes())
-                return RET_OUT_OF_RANGE;
+                return RET_ERROR;
             if (*value % sizeof(T) != 0)
-                return RET_INVALID_PARAMETER;
+                return RET_ERROR;
             return RET_OK;
         }
     };
@@ -412,7 +412,7 @@ namespace zbm
         static zb_ret_t validate_value(uint8_t *value) 
         {
             if (*value != sizeof(T))
-                return RET_INVALID_PARAMETER;
+                return RET_ERROR;
 
             if constexpr (validatable_c<T>)
                 return T::validate_value(value + 1);

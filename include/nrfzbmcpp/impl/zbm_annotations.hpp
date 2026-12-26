@@ -167,7 +167,7 @@ namespace zbm
         //should check if value is one of the defined enum values
         template for(constexpr auto e : std::define_static_array(std::meta::enumerators_of(^^T)))
             if ([:e:] == *v) return RET_OK;
-        return RET_OUT_OF_RANGE;
+        return RET_ERROR;
     }
 
     template<class T>

@@ -398,13 +398,13 @@ namespace zbm
             {
                 auto *pSlot = g_AdditionalClusterHandlers<i.id, cluster_desc_t::get_handling_needs(), addHandlingDepth>.find(endpoint);
                 if (!pSlot)
-                    return RET_BUSY;
+                    return RET_ERROR;
                 else
                     return pSlot->checker(attr_id, endpoint, value);
             }else
             {
                 ZB_ASSERT(false);
-                return RET_BUSY;
+                return RET_ERROR;
             }
         }
 
