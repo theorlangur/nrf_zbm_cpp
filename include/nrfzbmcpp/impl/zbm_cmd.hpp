@@ -244,6 +244,9 @@ namespace zbm
         return [&]<size_t... I>(std::index_sequence<I...>)//need to generate actual arguments
         {
             cmd_to_arg_t args(raw_data.data(), raw_data.size(), false);
+            using extracted_tuple_t = std::tuple<decltype(args.extract<typename [:params[I + sizeof...(FixedArgs)]:]>())...>;
+            extracted_tuple_t extracted_args{args.extract<typename [:params[I + sizeof...(FixedArgs)]:]>()...};
+
             //additional layer of calling is needed to be able to check for error during extracting arguments in 'args'
             return [&]<class... Args>(Args&&... extracted_args)->cmd_handling_result_t
             {
@@ -251,7 +254,7 @@ namespace zbm
                     return {RET_ILLEGAL_REQUEST, true};
                 else
                     return (o.[:method:])(fixedArgs..., std::forward<Args>(extracted_args)...);
-            }(args.extract<typename [:params[I + sizeof...(FixedArgs)]:]>()...);
+            }(std::get<I>(extracted_args)...);
         }(std::make_index_sequence<params.size() - sizeof...(FixedArgs)>());
     }
 }
