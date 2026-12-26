@@ -419,10 +419,10 @@ namespace zbm
         for(auto m : mems)
         {
             auto cluster_type_t = std::meta::type_of(m);
-            auto cluster_annotations = std::meta::annotations_of_with_type(cluster_type_t, ^^zbm::cluster_a);
-            if (!cluster_annotations.empty())
+            auto cluster_annotations = get_cluster_annotation(cluster_type_t);
+            if (cluster_annotations)
             {
-                auto cluster_desc = std::meta::extract<cluster_a>(cluster_annotations[0]);
+                auto cluster_desc = *cluster_annotations;
                 cluster_id_t t{cluster_desc.id, cluster_desc.role};
                 if (clusters.contains(t))
                     return m;
