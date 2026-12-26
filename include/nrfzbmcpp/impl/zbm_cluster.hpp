@@ -493,7 +493,7 @@ namespace zbm
                         {
                             using A = typename [:std::meta::type_of(ai.attribute):];
                             A ret;
-                            if (auto res = serialize_from(ret, new_value, serialize_limit<A>()); !res)
+                            if (auto res = serialize_from(ret, new_value, serialize_limit<A>()); res)
                                 [:f:](ep, ret);
                         }
                     }
