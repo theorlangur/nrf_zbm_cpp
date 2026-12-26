@@ -249,6 +249,7 @@ namespace zbm
                             continue;
                         }
                     }
+                    pDev->status = RET_OK;
                     constexpr std::optional<handler_type_e> ht = infer_handler_type<cb_id>(h.handler, cb_param_type);
                     static_assert(ht, "Don't know how to call handler");
                     if constexpr (*ht == handler_type_e::NoArgs)
@@ -333,7 +334,7 @@ namespace zbm
                 generic.error_handler(-1);
             return;
         }
-        pDevParam->status = RET_OK;
+
         if constexpr (sizeof...(handlers))
         {
             static constexpr auto rng_opt = details::get_cb_id_range(std::initializer_list{handlers...});
