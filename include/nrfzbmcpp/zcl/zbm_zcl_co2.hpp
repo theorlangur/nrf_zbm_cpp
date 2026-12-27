@@ -10,9 +10,9 @@ namespace zbm
     {
         static constexpr uint16_t kZB_ZCL_CLUSTER_ID_CO2 = 0x040D;
 
-        using co2_basic_t = measure_tpl_basic_t<kZB_ZCL_CLUSTER_ID_CO2>;
-        using co2_t       = measure_tpl_t<kZB_ZCL_CLUSTER_ID_CO2>;
-        using co2_ext_t   = measure_tpl_ext_t<kZB_ZCL_CLUSTER_ID_CO2>;
+        using co2_basic_t = measure_tpl_basic_float_t<kZB_ZCL_CLUSTER_ID_CO2>;
+        using co2_t       = measure_tpl_float_t<kZB_ZCL_CLUSTER_ID_CO2>;
+        using co2_ext_t   = measure_tpl_ext_float_t<kZB_ZCL_CLUSTER_ID_CO2>;
     }
 }
 #endif

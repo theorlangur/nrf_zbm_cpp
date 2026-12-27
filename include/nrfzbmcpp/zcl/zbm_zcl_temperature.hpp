@@ -12,7 +12,7 @@ namespace zbm
 
         using temp_basic_t = measure_tpl_basic_t<kZB_ZCL_CLUSTER_ID_TEMP, ZB_ZCL_TEMP_MEASUREMENT_CLUSTER_REVISION_DEFAULT>;
         using temp_t       = measure_tpl_t<kZB_ZCL_CLUSTER_ID_TEMP, ZB_ZCL_TEMP_MEASUREMENT_CLUSTER_REVISION_DEFAULT>;
-        using temp_ext_t   = measure_tpl_ext_t<kZB_ZCL_CLUSTER_ID_TEMP, ZB_ZCL_TEMP_MEASUREMENT_CLUSTER_REVISION_DEFAULT>;
+        using temp_ext_t   = measure_tpl_ext_for_signed_t<kZB_ZCL_CLUSTER_ID_TEMP, ZB_ZCL_TEMP_MEASUREMENT_CLUSTER_REVISION_DEFAULT>;
 
         inline int16_t FromC(float c) { return int16_t(c * 100); }
         inline float ToC(int16_t centiC) { return float(centiC) / 100.f; }
