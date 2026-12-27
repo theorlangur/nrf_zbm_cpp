@@ -77,6 +77,31 @@ namespace zbm
         };
     };
 
+    template<size_t N_cmd_in>
+    struct cmd_list_info_t<N_cmd_in, 0, true>
+    {
+        zb_uint8_t received_commands[N_cmd_in];
+
+        zb_discover_cmd_list_t cmd_list =
+        {
+          zb_uint8_t(N_cmd_in), received_commands,
+          zb_uint8_t(0), received_commands//dummy
+        };
+    };
+
+    template<size_t N_cmd_out>
+    struct cmd_list_info_t<0, N_cmd_out, true>
+    {
+        zb_uint8_t generated_commands[N_cmd_out];
+
+        zb_discover_cmd_list_t cmd_list =
+        {
+          zb_uint8_t(0), generated_commands,//dummy
+          zb_uint8_t(N_cmd_out), generated_commands
+        };
+    };
+
+
     template<size_t N_cmd_in, size_t N_cmd_out>
     struct cmd_list_info_t<N_cmd_in, N_cmd_out, false>
     {
@@ -89,27 +114,31 @@ namespace zbm
         static constexpr size_t N_cmd_in = cmd_in_info.size();
         static constexpr auto cmd_out_info = std::define_static_array(extract_sending_commands_from_cluster(^^cluster_data_type_t));
         static constexpr size_t N_cmd_out = cmd_out_info.size();
+        static constexpr bool materialize = (N_cmd_in > 0) || (N_cmd_out > 0);
 
         constexpr cluster_cmd_info_t()
         {
+            /**********************************************************************/
+            /* incoming commands                                                  */
+            /**********************************************************************/
             if constexpr (N_cmd_in > 0)
             {
-                /**********************************************************************/
-                /* incoming commands                                                  */
-                /**********************************************************************/
                 size_t i = 0;
                 template for(constexpr auto a : cmd_in_info)
                     cmd_info.received_commands[i++] = a.annotation.id; 
+            }
 
-                /**********************************************************************/
-                /* outgoing commands                                                  */
-                /**********************************************************************/
-                i = 0;
+            /**********************************************************************/
+            /* outgoing commands                                                  */
+            /**********************************************************************/
+            if constexpr (N_cmd_out > 0)
+            {
+                size_t i = 0;
                 template for(constexpr auto a : cmd_out_info)
                     cmd_info.generated_commands[i++] = a.annotation.id; 
             }
         }
-        [[no_unique_address]] cmd_list_info_t<N_cmd_in, N_cmd_out, (N_cmd_in > 0)> cmd_info;
+        [[no_unique_address]] cmd_list_info_t<N_cmd_in, N_cmd_out, materialize> cmd_info;
     };
 
 
@@ -170,7 +199,7 @@ namespace zbm
         template<std::meta::info ep_mem_decl, typename Dummy = void>
         consteval static uint8_t get_handling_needs_for_ep()
         {
-            return (has_any_cmd_in_initialized<ep_mem_decl, Dummy>() ? kNeedsCmdHandler : 0)
+            return ((has_any_cmd_in_initialized<ep_mem_decl, Dummy>() || ((cmd_info_t::N_cmd_out > 0) && (g_ClusterA.pre_init == nullptr))) ? kNeedsCmdHandler : 0)
                 + get_mask_need_value_checker()
                 + get_mask_need_write_hook()
                 ;
@@ -178,7 +207,7 @@ namespace zbm
 
         consteval static uint8_t get_handling_needs()
         {
-            return (cmd_info_t::N_cmd_in > 0) * kNeedsCmdHandler 
+            return ((cmd_info_t::N_cmd_in > 0) || (cmd_info_t::N_cmd_out > 0 && !g_ClusterA.pre_init)) * kNeedsCmdHandler
                 + get_mask_need_value_checker()
                 + get_mask_need_write_hook()
                 ;
@@ -316,6 +345,32 @@ namespace zbm
         }
         else
             return call_handler_method<ci.cmd, handler_info.functionType>([:cluster_data_ref:], raw_data);
+    }
+
+    template<std::meta::info cluster_ref, uint8_t ep, uint8_t addHandlingDepth>
+    inline zb_bool_t on_cluster_cmd_discover_only(zb_uint8_t param)
+    {
+        using cluster_desc_t = [:std::meta::remove_cvref(std::meta::type_of(cluster_ref)):];
+        constexpr cluster_rt_a i = cluster_desc_t::g_ClusterA;
+
+        if ( ZB_ZCL_GENERAL_GET_CMD_LISTS_PARAM == param )
+        {
+            ZCL_CTX().zb_zcl_cluster_cmd_list = &cluster_cmd_info_v<typename cluster_desc_t::cluster_data_type_t>.cmd_info.cmd_list;
+            return ZB_TRUE;
+        }
+
+        zb_zcl_parsed_hdr_t *cmd_info = ZB_BUF_GET_PARAM(param, zb_zcl_parsed_hdr_t);
+        if (cmd_info->addr_data.common_data.dst_endpoint != ep)
+        {
+            ZB_ASSERT(i.id == cmd_info->cluster_id);
+            if constexpr (addHandlingDepth > 0)
+            {
+                auto *pSlot = g_AdditionalClusterHandlers<i.id, i.role, addHandlingDepth>.find(cmd_info->addr_data.common_data.dst_endpoint);
+                if (pSlot && pSlot->cmd_handler)
+                    return pSlot->cmd_handler(param);
+            }
+        }
+        return ZB_FALSE;
     }
 
     template<std::meta::info cluster_ref, uint8_t ep, uint8_t addHandlingDepth>
@@ -534,6 +589,8 @@ namespace zbm
         zb_zcl_cluster_handler_t cmd_handler = nullptr;
         if constexpr (cluster_desc_t::template has_any_cmd_in_initialized<ep_mem_refl>() > 0)
             cmd_handler = &on_cluster_cmd_handling<cluster_r, ep, addHandlingDepth>;
+        else if constexpr (cluster_desc_t::cmd_info_t::N_cmd_out > 0)
+            cmd_handler = &on_cluster_cmd_discover_only<cluster_r, ep, addHandlingDepth>;
 
         constexpr size_t attributes_want_check = cluster_desc_t::attributes_want_check();
 
