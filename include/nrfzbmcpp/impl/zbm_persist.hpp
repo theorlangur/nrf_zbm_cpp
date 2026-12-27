@@ -121,6 +121,7 @@ namespace zbm
         /* datasets when the window closes.                                */
         /******************************************************************/
         inline zb_uint8_t g_DirtyMask = 0;
+        inline zb_uint8_t g_UsedDataSets = 0;
         inline thread::spin_lock_t g_StateLock;
         inline uint32_t g_DebounceWindowMs = 0;
 
@@ -162,7 +163,7 @@ namespace zbm
 
         //take-and-clear every dirty bit (under the lock), store outside the
         //lock, restore the bit if the store failed
-        inline void save_dirty_datasets()
+        inline bool save_dirty_datasets()
         {
             static constexpr nvram_dataset_t kAllDatasets[4] = {
                 nvram_dataset_t::App1, nvram_dataset_t::App2,
@@ -170,6 +171,8 @@ namespace zbm
             for(size_t i = 0; i < 4; ++i)
             {
                 bool save_it = false;
+
+                if (g_UsedDataSets & dataset_bit(kAllDatasets[i]))
                 {
                     thread::lock_guard_t l(&g_StateLock);
                     auto bit = dataset_bit(kAllDatasets[i]);
@@ -185,17 +188,47 @@ namespace zbm
                     g_DirtyMask |= dataset_bit(kAllDatasets[i]);
                 }
             }
+            return g_DirtyMask == 0;
         }
+
+        inline void reschedule_debounce_timeout();
 
         //Debounced: every request restarts the one-shot window alarm; the
         //alarm handler stores everything marked during the window
         inline void on_debounce_timeout(zb_uint8_t)
         {
-            save_dirty_datasets();
+            if (!save_dirty_datasets())
+                reschedule_debounce_timeout();
+        }
+
+        inline void reschedule_debounce_timeout()
+        {
+            //this may run only from zigbee thread so RET_OVERFLOW is not really expected
+            auto ret = zigbee_schedule_alarm_cancel(&on_debounce_timeout, 0);
+            if (ret != RET_OVERFLOW)
+            {
+                ret = zigbee_schedule_alarm(&on_debounce_timeout, 0,
+                        ZB_MILLISECONDS_TO_BEACON_INTERVAL(g_DebounceWindowMs));
+                if (ret != RET_OK)
+                {
+                    //could not setup timer
+                    //attempt to persist immediately
+                    (void)save_dirty_datasets();
+                    //failed to persist -> cannot reschedule, since we've just failed to do so
+                }
+            }else
+            {
+                //weird
+                ZB_ASSERT(false);
+                //but ok, it'll be the old debounce window
+            }
         }
 
         inline void request_save_debounced(nvram_dataset_t ds)
         {
+            if (!(g_UsedDataSets & dataset_bit(ds)))
+                return;
+
             auto bit = dataset_bit(ds);
             if (bit == 0)
                 return;
@@ -203,10 +236,9 @@ namespace zbm
                 thread::lock_guard_t l(&g_StateLock);
                 g_DirtyMask |= bit;
             }
+
             //restart the window
-            zigbee_schedule_alarm_cancel(&on_debounce_timeout, 0);
-            zigbee_schedule_alarm(&on_debounce_timeout, 0,
-                    ZB_MILLISECONDS_TO_BEACON_INTERVAL(g_DebounceWindowMs));
+            reschedule_debounce_timeout();
         }
 
         struct persist_type_check_res_t
@@ -568,7 +600,7 @@ namespace zbm
                 if constexpr (m.dataset == D)
                 {
                     constexpr size_t msz = m.image_size;
-                    std::memcpy((void*)&[:m.expr:], p, msz);
+                    std::memcpy(static_cast<void*>(&[:m.expr:]), p, msz);
                     p += msz;
                 }
         }
@@ -607,7 +639,8 @@ namespace zbm
             //write arriving while the image is serialized re-sets the bit,
             //so a failed store is retried by the deferred machinery
             //(no-op in Immediate mode)
-            persist_impl::clear_dirty_bit(ds);
+            if (persist_impl::g_UsedDataSets & persist_impl::dataset_bit(ds))
+                persist_impl::clear_dirty_bit(ds);
             zb_ret_t res;
             switch (ds)
             {
@@ -640,7 +673,10 @@ namespace zbm
                     break;
             }
             if (res != RET_OK)
-                persist_impl::set_dirty_bit(ds);
+            {
+                if (persist_impl::g_UsedDataSets & persist_impl::dataset_bit(ds))
+                    persist_impl::set_dirty_bit(ds);
+            }
             return res;
         }
 
@@ -665,6 +701,7 @@ namespace zbm
         {
             constexpr auto policy = get_persist_policy(dev_ref);
             persist_impl::g_DatasetSaveFn = &save;
+            persist_impl::g_UsedDataSets = 0;
             if constexpr (policy.mode == persist_save_mode_t::Debounced)
             {
                 persist_impl::g_SaveRequestFn = &persist_impl::request_save_debounced;
@@ -676,21 +713,25 @@ namespace zbm
             }
             if constexpr (dataset_used<nvram_dataset_t::App1>())
             {
+                persist_impl::g_UsedDataSets |= persist_impl::dataset_bit(nvram_dataset_t::App1);
                 zb_nvram_register_app1_read_cb(&read_cb<nvram_dataset_t::App1>);
                 zb_nvram_register_app1_write_cb(&write_cb<nvram_dataset_t::App1>, &size_cb<nvram_dataset_t::App1>);
             }
             if constexpr (dataset_used<nvram_dataset_t::App2>())
             {
+                persist_impl::g_UsedDataSets |= persist_impl::dataset_bit(nvram_dataset_t::App2);
                 zb_nvram_register_app2_read_cb(&read_cb<nvram_dataset_t::App2>);
                 zb_nvram_register_app2_write_cb(&write_cb<nvram_dataset_t::App2>, &size_cb<nvram_dataset_t::App2>);
             }
             if constexpr (dataset_used<nvram_dataset_t::App3>())
             {
+                persist_impl::g_UsedDataSets |= persist_impl::dataset_bit(nvram_dataset_t::App3);
                 zb_nvram_register_app3_read_cb(&read_cb<nvram_dataset_t::App3>);
                 zb_nvram_register_app3_write_cb(&write_cb<nvram_dataset_t::App3>, &size_cb<nvram_dataset_t::App3>);
             }
             if constexpr (dataset_used<nvram_dataset_t::App4>())
             {
+                persist_impl::g_UsedDataSets |= persist_impl::dataset_bit(nvram_dataset_t::App4);
                 zb_nvram_register_app4_read_cb(&read_cb<nvram_dataset_t::App4>);
                 zb_nvram_register_app4_write_cb(&write_cb<nvram_dataset_t::App4>, &size_cb<nvram_dataset_t::App4>);
             }

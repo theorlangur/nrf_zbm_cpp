@@ -52,6 +52,17 @@ typedef uint8_t zb_zcl_attr_access_t;
 #define RET_NOT_IMPLEMENTED 8
 #define RET_BUSY 9
 #define RET_NO_RESOURCES 10
+#define RET_NOT_FOUND 11
+#define RET_OVERFLOW 12
+
+// Test hooks preserve the default behavior while allowing persistence
+// regression cases to inject scheduler and NVRAM failures.
+static zb_ret_t zbm_test_schedule_alarm_result = RET_OK;
+static zb_ret_t zbm_test_schedule_alarm_cancel_result = RET_OK;
+static zb_ret_t zbm_test_nvram_write_dataset_result = RET_OK;
+static unsigned zbm_test_schedule_alarm_calls = 0;
+static unsigned zbm_test_schedule_alarm_cancel_calls = 0;
+static unsigned zbm_test_nvram_write_dataset_calls = 0;
 
 #define ZB_ZCL_STATUS_SUCCESS 0
 #define ZB_ZCL_STATUS_FAIL 1
@@ -376,13 +387,22 @@ static inline zb_ret_t zb_zcl_finish_and_send_packet_new(zb_bufid_t buf, void *d
 }
 static inline zb_ret_t zigbee_schedule_alarm(zb_callback_t cb, zb_uint8_t param, zb_time_t timeout)
 {
-    (void)cb; (void)param; (void)timeout; return RET_OK;
+    (void)cb; (void)param; (void)timeout;
+    ++zbm_test_schedule_alarm_calls;
+    return zbm_test_schedule_alarm_result;
 }
 static inline zb_ret_t zigbee_schedule_alarm_cancel(zb_callback_t cb, zb_uint8_t param)
 {
-    (void)cb; (void)param; return RET_OK;
+    (void)cb; (void)param;
+    ++zbm_test_schedule_alarm_cancel_calls;
+    return zbm_test_schedule_alarm_cancel_result;
 }
-static inline zb_ret_t zb_nvram_write_dataset(zb_uint8_t dataset) { (void)dataset; return RET_OK; }
+static inline zb_ret_t zb_nvram_write_dataset(zb_uint8_t dataset)
+{
+    (void)dataset;
+    ++zbm_test_nvram_write_dataset_calls;
+    return zbm_test_nvram_write_dataset_result;
+}
 
 /* Signal parameter types used by zbm_signals.hpp. */
 typedef struct { int unused; } zb_zdo_signal_device_annce_params_t;

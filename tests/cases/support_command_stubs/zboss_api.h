@@ -51,6 +51,8 @@ typedef uint8_t zb_zcl_attr_access_t;
 #define RET_NOT_IMPLEMENTED 8
 #define RET_BUSY 9
 #define RET_NO_RESOURCES 10
+#define RET_NOT_FOUND 11
+#define RET_OVERFLOW 12
 
 #define ZB_ZCL_STATUS_SUCCESS 0
 #define ZB_ZCL_STATUS_FAIL 1

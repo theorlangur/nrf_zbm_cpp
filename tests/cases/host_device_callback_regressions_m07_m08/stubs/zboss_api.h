@@ -18,6 +18,8 @@ typedef int zb_ret_t;
 
 #define RET_OK 0
 #define RET_ERROR 1
+#define RET_NOT_FOUND 11
+#define RET_OVERFLOW 12
 #define ZB_BUF_INVALID 0xff
 #define ZB_ASSERT(condition) ((void)(condition))
 

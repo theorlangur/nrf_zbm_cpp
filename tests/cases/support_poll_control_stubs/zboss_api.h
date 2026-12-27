@@ -59,6 +59,7 @@ static inline void zb_test_assert(int condition);
 #define RET_NOT_FOUND 11
 #define RET_INVALID_PARAMETER_1 12
 #define RET_INVALID_PARAMETER_2 13
+#define RET_OVERFLOW 14
 
 #define ZB_ZCL_STATUS_SUCCESS 0
 #define ZB_ZCL_STATUS_FAIL 1
