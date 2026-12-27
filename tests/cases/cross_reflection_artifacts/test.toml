@@ -1,0 +1,13 @@
+# GCC 16 static reflection, linked without a runtime or ZBOSS.
+action = "link"
+toolchain = "cross"
+flags = ["-std=c++26", "-freflection", "-fno-exceptions", "-fno-rtti", "-O2"]
+link_flags = ["-nostdlib", "-Wl,-e,zbm_test_reflection_size"]
+map = true
+symbols = ["zbm_test_reflection_size"]
+map_patterns = ["zbm_test_reflection_size"]
+# With -O2, the function returns the reflected size (4) directly in r0.
+# The instruction-line boundary prevents a later function from satisfying this.
+disassembly_patterns = [
+  'zbm_test_reflection_size>:\n(?:[ \t]+[0-9a-fA-F]+:.*\n)*?[ \t]+[0-9a-fA-F]+:.*\bmov(?:s|\.w)?\s+r0,\s+#4\b'
+]

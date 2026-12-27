@@ -172,6 +172,8 @@ Custom (manufacturer-specific) examples live in `zbm::misc_zc`
   compile-time pipeline and runtime dispatch overview.
 - [PERSISTENCE.md](PERSISTENCE.md) — NVRAM persistence layer: annotations,
   dataset image format, save policies and implementation details.
+- [tests/README.md](tests/README.md) — local host and cross-compile test harness,
+  including symbol and linker-map checks (no device required).
 
 ## Reference applications
 

@@ -1,0 +1,10 @@
+# Each source gets its own -c/-o command. Require text definitions (T/t),
+# not merely undefined (U) references in the other object.
+action = "compile"
+toolchain = "host"
+flags = ["-std=c++23"]
+sources = ["test.cpp", "helper.cpp"]
+symbols = [
+  '\b[Tt]\s+zbm_test_multi_source_main\(',
+  '\b[Tt]\s+zbm_test_multi_source_helper\('
+]

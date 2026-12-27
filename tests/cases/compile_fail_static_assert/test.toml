@@ -1,0 +1,5 @@
+# A negative compile probe passes only when the intended assertion is emitted.
+action = "compile_fail"
+toolchain = "cross"
+flags = ["-std=c++26", "-freflection", "-fno-exceptions", "-fno-rtti"]
+error_pattern = "zbm_test_intentional_static_assert"

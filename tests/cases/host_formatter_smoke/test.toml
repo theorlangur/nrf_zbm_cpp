@@ -1,0 +1,4 @@
+# Compile, link, and execute on the host. No ZBOSS or device is needed.
+action = "run"
+toolchain = "host"
+flags = ["-std=c++23", "-Wall", "-Wextra"]

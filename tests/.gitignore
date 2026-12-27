@@ -1,0 +1,4 @@
+# Local tool paths, build products, and logs are never committed.
+local.env
+.build/
+__pycache__/
