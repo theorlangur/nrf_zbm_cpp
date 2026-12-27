@@ -19,7 +19,7 @@ namespace zbm
 
         std::optional<uint8_t*> serialize_to(uint8_t *pDst, size_t len) const
         {
-            uint8_t serialize_size = size() + 1;
+            size_t serialize_size = size() + 1;
             if (len >= serialize_size)
             {
                 std::memcpy(pDst, pStr, serialize_size);
@@ -34,7 +34,7 @@ namespace zbm
             if (len < 1) return std::nullopt;
             if (pSrc[0] >= len) return std::nullopt;
             pStr = (const char*)pSrc;
-            uint8_t serialize_size = pSrc[0] + 1;
+            size_t serialize_size = pSrc[0] + 1;
             pSrc += serialize_size;
             return pSrc;
         }
@@ -51,7 +51,7 @@ namespace zbm
 
         std::optional<uint8_t*> serialize_to(uint8_t *pDst, size_t len) const
         {
-            uint8_t serialize_size = size() + 1;
+            size_t serialize_size = size() + 1;
             if (len >= serialize_size)
             {
                 std::memcpy(pDst, pData, serialize_size);
@@ -66,7 +66,7 @@ namespace zbm
             if (len < 1) return std::nullopt;
             if (pSrc[0] >= len) return std::nullopt;
             pData = pSrc;
-            uint8_t serialize_size = pSrc[0] + 1;
+            size_t serialize_size = pSrc[0] + 1;
             pSrc += serialize_size;
             return pSrc;
         }
@@ -96,7 +96,7 @@ namespace zbm
 
         std::optional<uint8_t*> serialize_to(uint8_t *pDst, size_t len) const
         {
-            uint8_t serialize_size = size() + 1;
+            size_t serialize_size = size() + 1;
             if (len >= serialize_size)
             {
                 std::memcpy(pDst, this, serialize_size);
@@ -142,7 +142,7 @@ namespace zbm
     public:
         std::optional<uint8_t*> serialize_to(uint8_t *pDst, size_t len) const
         {
-            uint8_t serialize_size = size() + 1;
+            size_t serialize_size = size() + 1;
             if (len >= serialize_size)
             {
                 std::memcpy(pDst, this, serialize_size);
@@ -225,7 +225,7 @@ namespace zbm
 
         std::optional<uint8_t*> serialize_to(uint8_t *pDst, size_t len) const
         {
-            uint8_t serialize_size = size() + 1;
+            size_t serialize_size = size() + 1;
             if (len >= serialize_size)
             {
                 std::memcpy(pDst, this, serialize_size);
@@ -299,7 +299,7 @@ namespace zbm
 
         std::optional<uint8_t*> serialize_to(uint8_t *pDst, size_t len) const
         {
-            uint8_t serialize_size = size() + 1;
+            size_t serialize_size = size() + 1;
             if (len >= serialize_size)
             {
                 std::memcpy(pDst, this, serialize_size);
@@ -356,19 +356,19 @@ namespace zbm
         }
 
         operator void*() { return this; }
-        bool valid() const { return (len_bytes % sizeof(T)) == 0; }
+        bool valid() const { return len_bytes <= size_bytes() && (len_bytes % sizeof(T)) == 0; }
         size_t size() const { return len_bytes / sizeof(T); }
         size_t raw_size() const { return len_bytes; }
         static constexpr size_t max_size() { return N; }
         static constexpr size_t size_bytes() { return N * sizeof(T); }
-        std::span<const T> sv() const { return {data, N}; }
+        std::span<const T> sv() const { return valid() ? std::span<const T>{data, size()} : std::span<const T>{}; }
 
         template<class Me>
         auto& operator[](this Me const& t, size_t i) { return t.data[i]; }
 
         std::optional<uint8_t*> serialize_to(uint8_t *pDst, size_t len) const
         {
-            uint8_t serialize_size = raw_size() + 1;
+            size_t serialize_size = raw_size() + 1;
             if (valid() && len >= serialize_size)
             {
                 *pDst = len_bytes;
@@ -425,7 +425,7 @@ namespace zbm
 
         std::optional<uint8_t*> serialize_to(uint8_t *pDst, size_t len) const
         {
-            uint8_t serialize_size = sizeof(T) + 1;
+            size_t serialize_size = sizeof(T) + 1;
             if (len >= serialize_size)
             {
                 *pDst = sizeof(T);
