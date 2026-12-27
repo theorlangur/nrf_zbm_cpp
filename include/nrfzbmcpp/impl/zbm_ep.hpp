@@ -228,6 +228,16 @@ namespace zbm
         { h.init(ep) };
     };
 
+    consteval std::string generate_cluster_handler_name(std::string prefix, uint16_t cluster_id, role_t role)
+    {
+        auto mem_name = refl::name_with_hex<4>(prefix, cluster_id);
+        if (role == role_t::Client)
+            mem_name += "_c";
+        else if (role == role_t::Server)
+            mem_name += "_s";
+        return mem_name;
+    }
+
     template<std::meta::info ep_ref>
     struct cluster_handler_factory_t
     {
@@ -236,9 +246,9 @@ namespace zbm
                                             );
         static constexpr std::array<std::meta::info, cluster_list.size()> cluster_mems_list = []() consteval{
             std::array<std::meta::info, cluster_list.size()> res;
-            size_t i = 0;
-            for(auto c : cluster_list | std::views::transform([](const auto &c){ return c.cluster; }))
-                res[i] = c;
+            std::ranges::copy(
+                    cluster_list | std::views::transform([](const auto &c){ return c.cluster; })
+                    , res.begin());
             return res;
         }();
         static constexpr auto handler_list = define_static_array(cluster_list | std::views::transform([](const auto &c){ return c.annotation.handler; }));
@@ -250,11 +260,8 @@ namespace zbm
             size_t i = 0;
             template for(constexpr auto ci : cluster_list)
             {
-                mems.push_back(std::meta::data_member_spec(
-                                handler_list[i], 
-                                std::meta::data_member_options{.name = refl::name_with_hex<4>(prefix, ci.annotation.id)}
-                            )
-                        );
+                auto mem_name = generate_cluster_handler_name(prefix, ci.annotation.id, ci.annotation.role);
+                mems.push_back(std::meta::data_member_spec(handler_list[i], std::meta::data_member_options{.name = mem_name}));
                 ++i;
             }
             std::meta::define_aggregate(^^handlers_t, mems);
@@ -614,7 +621,7 @@ namespace zbm
                 static_assert(ca_opt, cluster_error_msg);
                 constexpr auto ca = *ca_opt;
                 constexpr auto prefix = "handler_";
-                constexpr auto mem = refl::find_member_by_name(^^handlers_t, refl::name_with_hex<4>(prefix, ca.id));
+                constexpr auto mem = refl::find_member_by_name(^^handlers_t, generate_cluster_handler_name(prefix, ca.id, ca.role));
                 constexpr static_assert_str_t error_msg = []() consteval{
                     static_assert_str_t res;
                     res = "There is no special handler for cluster '";
@@ -645,8 +652,18 @@ namespace zbm
             template<std::meta::info... attribute_refls>
             static consteval bool all_attributes_from_same_cluster()
             {
-                auto p = std::meta::parent_of(attribute_refls...[0]);
-                return ((std::meta::parent_of(attribute_refls) == p) && ...);
+                constexpr auto golden_sample_opt = get_parent_cluster_annotation(attribute_refls...[0]);
+                static_assert(golden_sample_opt, "Invalid attribute provided");
+                constexpr auto golden_sample = *golden_sample_opt;
+                template for(constexpr size_t i : std::ranges::views::iota(size_t(0), sizeof...(attribute_refls)))
+                {
+                    constexpr auto sample_opt = get_parent_cluster_annotation(attribute_refls...[i]);
+                    static_assert(sample_opt, "Invalid attribute provided");
+                    constexpr auto sample = *sample_opt;
+                    if (golden_sample.id != sample.id || golden_sample.role != sample.role)
+                        return false;
+                }
+                return true;
             }
 
             static consteval std::optional<cluster_a> has_counterpart_cluster(std::meta::info attr_refl)
