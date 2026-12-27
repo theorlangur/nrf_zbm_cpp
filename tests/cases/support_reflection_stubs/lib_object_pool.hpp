@@ -1,0 +1,3 @@
+#ifndef ZBM_TEST_LIB_OBJECT_POOL_HPP
+#define ZBM_TEST_LIB_OBJECT_POOL_HPP
+#endif

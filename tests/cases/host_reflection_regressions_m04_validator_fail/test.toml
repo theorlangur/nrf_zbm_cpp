@@ -1,0 +1,6 @@
+action = "compile_fail"
+toolchain = "host"
+flags = ["-std=c++26", "-freflection", "-Wall", "-Wextra"]
+include_dirs = ["../support_reflection_stubs"]
+error_pattern = 'has both: pre-init and a custom handling need\. Not allowed'
+timeout = 120

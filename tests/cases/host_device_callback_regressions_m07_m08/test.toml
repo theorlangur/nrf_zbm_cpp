@@ -1,0 +1,4 @@
+action = "run"
+toolchain = "host"
+flags = ["-std=c++26", "-freflection", "-Wall", "-Wextra", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+include_dirs = ["stubs"]

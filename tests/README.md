@@ -3,6 +3,8 @@
 These tests run on the development machine; they do **not** use a Zigbee device.
 Host cases compile, link, and execute. Cross cases only compile/link and inspect
 artifacts, so they can check reflection code, symbols, linker maps, and assembly.
+Reflection-based cases require GCC 16 with `-freflection`; set `ZBM_HOST_CXX` to
+a GCC 16 host compiler if the default compiler is older.
 
 From the library root:
 

@@ -1,0 +1,6 @@
+action = "compile_fail"
+toolchain = "host"
+flags = ["-std=c++26", "-freflection", "-Wall", "-Wextra"]
+include_dirs = ["../support_reflection_stubs"]
+error_pattern = 'ZBOSS pre_init and custom cluster handling are mutually exclusive \(commands, validators, write hooks/autosave\)'
+timeout = 120

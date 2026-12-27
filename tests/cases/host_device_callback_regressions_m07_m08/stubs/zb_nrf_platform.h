@@ -1,0 +1,3 @@
+#ifndef ZB_NRF_PLATFORM_H_STUB
+#define ZB_NRF_PLATFORM_H_STUB
+#endif

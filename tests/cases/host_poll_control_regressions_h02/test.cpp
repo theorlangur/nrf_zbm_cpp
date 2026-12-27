@@ -1,0 +1,81 @@
+#include <meta>
+
+#include <array>
+#include <cstdio>
+#include <span>
+#include <string_view>
+
+#include <nrfzbmcpp/zcl/zbm_zcl_poll_ctrl.hpp>
+
+namespace
+{
+    int failures = 0;
+
+    void check(bool condition, int line)
+    {
+        if (!condition)
+        {
+            std::fprintf(stderr, "H-02 check failed at line %d\n", line);
+            ++failures;
+        }
+    }
+
+#define CHECK(expression) check((expression), __LINE__)
+
+    using handler_t = zbm::zcl::poll_ctrl_impl::handler;
+
+    consteval std::meta::info find_handler_method(std::string_view name)
+    {
+        for (auto member : std::meta::members_of(^^handler_t, std::meta::access_context::unchecked()))
+            if (std::meta::has_identifier(member) && std::meta::identifier_of(member) == name)
+                return member;
+        return {};
+    }
+
+    constexpr auto check_in_response_cb = find_handler_method("on_check_in_response_cb");
+    static_assert(check_in_response_cb != std::meta::info{});
+
+    zbm::cmd_handling_result_t dispatch(handler_t &handler, std::array<uint8_t, 3> &raw)
+    {
+        return zbm::call_handler_method<check_in_response_cb, std::meta::type_of(check_in_response_cb)>(
+            handler, std::span<uint8_t>{raw.data(), raw.size()});
+    }
+}
+
+int main()
+{
+    zbm::zcl::poll_ctrl_auto_t cluster{};
+    handler_t handler{cluster};
+
+    zb_test_state = {};
+    std::array<uint8_t, 3> explicit_timeout{1, 40, 0};
+    auto result = dispatch(handler, explicit_timeout);
+    CHECK(result.status == RET_OK);
+    CHECK(result.processed);
+    CHECK(zb_test_state.set_fast_poll_timeout_calls == 1);
+    CHECK(zb_test_state.fast_poll_timeout_ms == 10000);
+    CHECK(zb_test_state.start_fast_poll_calls == 1);
+    CHECK(zb_test_state.start_fast_poll_param == 0);
+    CHECK(zb_test_state.pim_calls == 2);
+
+    zb_test_state = {};
+    cluster.fast_poll_timeout = 12;
+    std::array<uint8_t, 3> cluster_default{1, 0, 0};
+    result = dispatch(handler, cluster_default);
+    CHECK(result.status == RET_OK);
+    CHECK(zb_test_state.set_fast_poll_timeout_calls == 1);
+    CHECK(zb_test_state.fast_poll_timeout_ms == 3000);
+    CHECK(zb_test_state.start_fast_poll_calls == 1);
+    CHECK(zb_test_state.pim_calls == 2);
+
+    zb_test_state = {};
+    std::array<uint8_t, 3> do_not_start{0, 40, 0};
+    result = dispatch(handler, do_not_start);
+    CHECK(result.status == RET_OK);
+    CHECK(zb_test_state.set_fast_poll_timeout_calls == 0);
+    CHECK(zb_test_state.start_fast_poll_calls == 0);
+    CHECK(zb_test_state.stop_fast_poll_calls == 0);
+    CHECK(zb_test_state.pim_calls == 0);
+
+    return failures == 0 ? 0 : 1;
+}

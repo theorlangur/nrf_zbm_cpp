@@ -1,0 +1,3 @@
+#ifndef ZBM_TEST_ZB_NRF_PLATFORM_H
+#define ZBM_TEST_ZB_NRF_PLATFORM_H
+#endif
