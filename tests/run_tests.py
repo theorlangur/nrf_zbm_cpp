@@ -15,7 +15,9 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 import tomllib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
 TESTS_DIR = Path(__file__).resolve().parent
@@ -33,6 +35,20 @@ class Result:
         self.name = name
         self.status = status
         self.detail = detail
+        self.verbose_output = ""
+
+
+# Verbose output is buffered per worker thread and emitted as one case block by
+# the main thread. This keeps parallel compiler diagnostics readable.
+_output_state = threading.local()
+
+
+def emit_output(text: str) -> None:
+    buffer = getattr(_output_state, "buffer", None)
+    if buffer is None:
+        print(text, end="", flush=True)
+    else:
+        buffer.append(text)
 
 
 def read_local_environment() -> dict[str, str]:
@@ -164,7 +180,7 @@ def discover_cases() -> list[tuple[str, Path, dict]]:
 
 def run_command(command: list[str], cwd: Path, timeout: int, verbose: bool) -> subprocess.CompletedProcess:
     if verbose:
-        print("  " + shlex.join(command), flush=True)
+        emit_output("  " + shlex.join(command) + "\n")
     try:
         completed = subprocess.run(
             command,
@@ -188,7 +204,7 @@ def run_command(command: list[str], cwd: Path, timeout: int, verbose: bool) -> s
 def print_verbose_output(output: str, verbose: bool) -> None:
     """Print output only after the associated checks have succeeded."""
     if verbose and output:
-        print(output, end="" if output.endswith("\n") else "\n", flush=True)
+        emit_output(output if output.endswith("\n") else output + "\n")
 
 
 def write_log(path: Path, text: str) -> None:
@@ -324,13 +340,50 @@ def execute_case(
     return Result(name, "PASS", action)
 
 
+def execute_case_worker(
+    name: str,
+    case_dir: Path,
+    config: dict,
+    env: dict[str, str],
+    build_root: Path,
+    verbose: bool,
+    require_cross: bool,
+) -> Result:
+    """Execute one case and capture its verbose output for the main thread."""
+    _output_state.buffer = []
+    try:
+        result = execute_case(name, case_dir, config, env, build_root, verbose, require_cross)
+    except CaseError as error:
+        result = Result(name, "FAIL", str(error))
+    result.verbose_output = "".join(_output_state.buffer)
+    return result
+
+
+def print_result(result: Result) -> None:
+    if result.verbose_output:
+        print(
+            result.verbose_output,
+            end="" if result.verbose_output.endswith("\n") else "\n",
+            flush=True,
+        )
+    print(f"{result.status:4} {result.name}" + (f": {result.detail}" if result.detail else ""), flush=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--filter", help="only run case names matching this regular expression")
     parser.add_argument("--list", action="store_true", help="list discovered cases without running them")
     parser.add_argument("--verbose", "-v", action="store_true", help="print commands and captured output")
     parser.add_argument("--require-cross", action="store_true", help="fail instead of skipping when no cross compiler is configured")
+    parser.add_argument(
+        "--jobs", "-j",
+        type=int,
+        default=min(4, os.cpu_count() or 1),
+        help="number of cases to run concurrently (default: %(default)s)",
+    )
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be at least 1")
 
     try:
         env = environment()
@@ -351,13 +404,21 @@ def main() -> int:
             return 1
 
         results: list[Result] = []
-        for name, case_dir, config in cases:
-            try:
-                result = execute_case(name, case_dir, config, env, build_root, args.verbose, args.require_cross)
-            except CaseError as error:
-                result = Result(name, "FAIL", str(error))
-            results.append(result)
-            print(f"{result.status:4} {name}" + (f": {result.detail}" if result.detail else ""), flush=True)
+        if args.jobs == 1:
+            for name, case_dir, config in cases:
+                result = execute_case_worker(name, case_dir, config, env, build_root, args.verbose, args.require_cross)
+                results.append(result)
+                print_result(result)
+        else:
+            with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                futures = [
+                    pool.submit(execute_case_worker, name, case_dir, config, env, build_root, args.verbose, args.require_cross)
+                    for name, case_dir, config in cases
+                ]
+                for future in as_completed(futures):
+                    result = future.result()
+                    results.append(result)
+                    print_result(result)
 
         passed = sum(result.status == "PASS" for result in results)
         skipped = sum(result.status == "SKIP" for result in results)

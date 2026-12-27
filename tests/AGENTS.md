@@ -25,12 +25,15 @@ From the library root:
 python3 tests/run_tests.py --list
 python3 tests/run_tests.py
 python3 tests/run_tests.py --filter <regex> -v
+python3 tests/run_tests.py -j 24
 ```
 
 The exit status is nonzero if any executed case fails. `SKIP` means the case did
 not run; do not describe it as a passing test. `--require-cross` turns a missing
 cross-compiler into an error. Compiler, runtime, `nm`, and `objdump` output is
 saved below the build directory. Use `-v` to print commands and captured output.
+Use `-j <n>`/`--jobs <n>` to select the number of concurrent cases (default: at
+most four; `-j 1` is sequential). Verbose output is buffered per case.
 
 ## Environment separation
 

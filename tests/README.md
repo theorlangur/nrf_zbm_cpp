@@ -17,7 +17,12 @@ Useful options:
 ```sh
 python3 tests/run_tests.py --list
 python3 tests/run_tests.py --filter formatter -v
+python3 tests/run_tests.py -j 24
 ```
+
+Cases run concurrently by default with up to four workers. Use `-j <n>` to choose
+the worker count (`-j 1` is sequential; use `-j 24` on a 24-core machine).
+Verbose output is buffered and printed as complete per-case blocks.
 
 ## Environment
 
