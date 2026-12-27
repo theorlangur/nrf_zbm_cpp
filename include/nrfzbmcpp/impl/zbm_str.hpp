@@ -111,8 +111,8 @@ namespace zbm
             if (len < 1) return std::nullopt;
             if (pSrc[0] >= len || pSrc[0] > N) return std::nullopt;
             sz = pSrc[0];
-            std::memcpy(data, pSrc + 1, sz);
-            pSrc += sz + 1;
+            std::memcpy(data, pSrc + 1, size());
+            pSrc += size() + 1;
             return pSrc;
         }
 
