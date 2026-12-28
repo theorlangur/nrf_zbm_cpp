@@ -440,7 +440,14 @@ typedef struct zb_test_state_s
     zb_time_t turbo_interval_ms;
     unsigned zigbee_cancel_calls;
     unsigned schedule_alarm_calls;
+    zb_ret_t schedule_callback_result;
+    unsigned schedule_callback_calls;
+    zb_callback_t scheduled_callback;
+    zb_uint8_t scheduled_param;
+    zb_callback_t delayed_callback;
+    zb_bool_t binding_exists;
     unsigned nvram_write_calls;
+    zb_ret_t nvram_write_result;
     unsigned assertion_failures;
 } zb_test_state_t;
 
@@ -485,7 +492,7 @@ static inline zb_bufid_t zb_buf_get_out(void)
 }
 static inline zb_bufid_t zb_buf_get_out_delayed(zb_callback_t cb)
 {
-    (void)cb;
+    zb_test_state.delayed_callback = cb;
     return zb_buf_get_out();
 }
 static inline void zb_buf_reuse(zb_bufid_t buf) { (void)buf; }
@@ -538,7 +545,7 @@ static inline zb_ret_t zb_nvram_write_dataset(zb_uint8_t dataset)
 {
     (void)dataset;
     ++zb_test_state.nvram_write_calls;
-    return RET_OK;
+    return zb_test_state.nvram_write_result;
 }
 
 static inline zb_ret_t zb_zcl_add_cluster_handlers(zb_uint16_t id, zb_uint8_t role,
@@ -573,7 +580,16 @@ static inline zb_ret_t zb_zcl_finish_and_send_packet_new(zb_bufid_t buf, void *d
     (void)profile; (void)cluster; (void)cb; (void)a; (void)b; (void)c; return RET_OK;
 }
 
-static inline void zb_zdo_check_binding_request(zb_bufid_t buf) { (void)buf; }
+static inline void zb_zdo_check_binding_request(zb_bufid_t buf)
+{
+    zb_aps_check_binding_req_t *request = (zb_aps_check_binding_req_t *)zb_buf_get_tail_func(buf, sizeof(zb_aps_check_binding_req_t));
+    if (!request || !request->response_cb)
+        return;
+    zb_callback_t response_cb = request->response_cb;
+    zb_aps_check_binding_resp_t *response = (zb_aps_check_binding_resp_t *)zb_buf_get_tail_func(buf, sizeof(zb_aps_check_binding_resp_t));
+    response->exists = zb_test_state.binding_exists;
+    response_cb(buf);
+}
 static inline void zb_zcl_poll_control_start(zb_bufid_t buf, zb_uint8_t ep) { (void)buf; (void)ep; }
 static inline void zb_zcl_poll_controll_register_cb(zb_callback_t cb) { (void)cb; }
 static inline void zb_zdo_pim_set_fast_poll_timeout(zb_time_t timeout)
@@ -625,7 +641,17 @@ static inline void zb_zdo_pim_start_turbo_poll_continuous(zb_time_t timeout)
     zb_test_state.turbo_interval_ms = timeout;
 }
 
-static inline void zigbee_schedule_callback(zb_callback_t cb, zb_uint8_t param) { (void)cb; (void)param; }
+static inline zb_ret_t zigbee_schedule_callback(zb_callback_t cb, zb_uint8_t param)
+{
+    ++zb_test_state.schedule_callback_calls;
+    if (zb_test_state.schedule_callback_result == RET_OK)
+    {
+        zb_test_state.scheduled_callback = cb;
+        zb_test_state.scheduled_param = param;
+    }
+    return zb_test_state.schedule_callback_result;
+}
+#define ZB_SCHEDULE_APP_CALLBACK(cb, param) zigbee_schedule_callback((cb), (param))
 static inline void zb_bdb_reset_via_local_action(zb_uint8_t param) { (void)param; }
 #define ZB_JOINED() ZB_TRUE
 
