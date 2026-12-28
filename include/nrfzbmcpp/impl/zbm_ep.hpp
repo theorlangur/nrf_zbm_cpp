@@ -276,6 +276,17 @@ namespace zbm
         static constexpr auto epa = get_ep_annotations(ep_mem_decl);
         static constexpr auto cluster_list = define_static_array(extract_clusters_from_ep(ep_ref));
 
+        static consteval std::optional<cluster_with_annotation> find_cluster(std::meta::info needle)
+        {
+            auto ca = get_cluster_annotation(needle);
+            for(auto c : cluster_list)
+            {
+                if (c.annotation == ca)
+                    return c;
+            }
+            return std::nullopt;
+        }
+
         static consteval size_t get_cmd_queue_size(uint8_t provided)
         {
             if (provided != 0)
@@ -631,6 +642,14 @@ namespace zbm
                 }();
                 static_assert(mem != std::meta::info{}, error_msg);
                 return handlers.[:mem:];
+            }
+
+            template<class ClusterType>
+            constexpr auto& cluster() const
+            {
+                constexpr auto c = find_cluster(^^ClusterType);
+                static_assert(c, "Cannot find a cluster");
+                return [:ep_ref:].[:c->cluster:];
             }
 
             void init()
