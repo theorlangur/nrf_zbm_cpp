@@ -12,6 +12,7 @@ namespace zbm
             struct handler
             {
                 poll_ctrl_basic_auto_t &cluster;
+                zb_callback_t callback_on_check_in{};
                 uint8_t type_size;
                 uint8_t ep = 0;
 
