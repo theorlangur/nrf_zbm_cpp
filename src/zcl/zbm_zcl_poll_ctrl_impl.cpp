@@ -146,7 +146,11 @@ namespace zbm
                 {
                     auto r = send_cmd_mem<^^poll_ctrl_basic_auto_t::check_in>::to(param, callback_to<&handler::on_check_in_sent>, ep);
                     if (r == RET_OK)
+                    {
+                        if (callback_on_check_in)
+                            callback_on_check_in(ZB_BUF_INVALID);
                         free_buf = false;
+                    }
                     ZB_SCHEDULE_APP_ALARM(callback_to<&handler::on_no_response>, ep, kCheckInNoResponseInterval);
 
                     zb_zdo_pim_set_fast_poll_timeout(kCheckInNoResponseIntervalMS);
