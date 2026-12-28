@@ -33,7 +33,7 @@ typedef uint8_t zb_zcl_attr_access_t;
 
 #define ZB_TRUE 1
 #define ZB_FALSE 0
-#define ZB_BUF_INVALID 0xff
+#define ZB_BUF_INVALID 0U
 static inline void zb_test_assert(int condition);
 #define ZB_ASSERT(condition) zb_test_assert((condition))
 #define ZB_UNKNOWN_SHORT_ADDR 0xffff
@@ -405,6 +405,7 @@ typedef struct { int unused; } zb_zdo_app_signal_hdr_t;
 typedef void (*zb_nvram_read_app_data_t)(zb_uint8_t, zb_uint32_t, zb_uint16_t);
 typedef zb_ret_t (*zb_nvram_write_app_data_t)(zb_uint8_t, zb_uint32_t);
 typedef zb_uint16_t (*zb_nvram_get_app_data_size_t)(void);
+typedef void (*zb_callback2_t)(zb_uint8_t param, zb_uint16_t cb_param);
 
 /* One inline state object is shared by the test and the real implementation TU. */
 typedef struct zb_test_state_s
@@ -423,6 +424,13 @@ typedef struct zb_test_state_s
     void *buffer_begin;
     zb_uint_t buffer_len;
     void *buffer_param;
+    void *buffer_allocation_begin;
+    zb_uint_t buffer_capacity;
+    zb_uint_t buffer_data_offset;
+
+    zb_callback2_t delayed_callback_ext;
+    zb_uint16_t delayed_callback_ext_param;
+    zb_uint_t delayed_callback_ext_max_size;
 
     unsigned set_fast_poll_timeout_calls;
     zb_time_t fast_poll_timeout_ms;
@@ -477,6 +485,29 @@ static inline void *zb_buf_get_tail_func(zb_bufid_t buf, zb_uint_t size)
     (void)size;
     return buf == zb_test_state.buffer_id ? zb_test_state.buffer_param : 0;
 }
+static inline void *zb_buf_alloc_left(zb_bufid_t buf, zb_uint_t size)
+{
+    if (buf != zb_test_state.buffer_id || !zb_test_state.buffer_begin ||
+        !zb_test_state.buffer_allocation_begin || zb_test_state.buffer_len > zb_test_state.buffer_capacity ||
+        size > zb_test_state.buffer_capacity - zb_test_state.buffer_len)
+        return 0;
+
+    if (zb_test_state.buffer_data_offset < size)
+    {
+        memmove((uint8_t *)zb_test_state.buffer_allocation_begin + size,
+                (uint8_t *)zb_test_state.buffer_allocation_begin + zb_test_state.buffer_data_offset,
+                zb_test_state.buffer_len);
+        zb_test_state.buffer_data_offset = 0;
+    }
+    else
+    {
+        zb_test_state.buffer_data_offset -= size;
+    }
+
+    zb_test_state.buffer_begin = (uint8_t *)zb_test_state.buffer_allocation_begin + zb_test_state.buffer_data_offset;
+    zb_test_state.buffer_len += size;
+    return zb_test_state.buffer_begin;
+}
 #define ZB_BUF_GET_PARAM(buf, type) ((type *)zb_buf_get_tail_func((buf), sizeof(type)))
 static inline void zb_buf_free(zb_bufid_t buf)
 {
@@ -486,7 +517,7 @@ static inline void zb_buf_free(zb_bufid_t buf)
 }
 static inline zb_bufid_t zb_buf_get_out(void)
 {
-    if (zb_test_state.next_out_buf >= ZB_BUF_INVALID - 1)
+    if (zb_test_state.next_out_buf >= 0xfe)
         return ZB_BUF_INVALID;
     return ++zb_test_state.next_out_buf;
 }
@@ -494,6 +525,13 @@ static inline zb_bufid_t zb_buf_get_out_delayed(zb_callback_t cb)
 {
     zb_test_state.delayed_callback = cb;
     return zb_buf_get_out();
+}
+static inline zb_ret_t zb_buf_get_out_delayed_ext(zb_callback2_t cb, zb_uint16_t arg, zb_uint_t max_size)
+{
+    zb_test_state.delayed_callback_ext = cb;
+    zb_test_state.delayed_callback_ext_param = arg;
+    zb_test_state.delayed_callback_ext_max_size = max_size;
+    return RET_OK;
 }
 static inline void zb_buf_reuse(zb_bufid_t buf) { (void)buf; }
 static inline zb_ret_t zb_buf_get_status(zb_bufid_t buf) { (void)buf; return RET_OK; }
