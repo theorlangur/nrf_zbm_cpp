@@ -26,6 +26,12 @@ namespace zbm
             template<auto CB>
             concept bind_complete_handler_c = requires(uint8_t param, bool exists) { (g_pHandler->*CB)(param, exists); };
 
+            void handler::callback_to_save(uint8_t param)
+            {
+                auto ret = zb_nvram_write_dataset(ZB_NVRAM_HA_POLL_CONTROL_DATA);
+                g_pHandler->dataset_dirty = ret != RET_OK;
+            }
+
             /**********************************************************************/
             /* handler                                                            */
             /**********************************************************************/
@@ -36,17 +42,27 @@ namespace zbm
                 new_interval = ZB_QUARTERECONDS_TO_BEACON_INTERVAL(new_val);
                 g_pHandler->stop();
 
+                g_pHandler->cluster.check_in_interval = new_val;
                 if (new_val != ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE)
                 {
                     /* re-use buffer specified by canceled_param */
                     g_pHandler->start();
-                    (void)zb_nvram_write_dataset(ZB_NVRAM_HA_POLL_CONTROL_DATA);
                 }
+                auto ret = zb_nvram_write_dataset(ZB_NVRAM_HA_POLL_CONTROL_DATA);
+                g_pHandler->dataset_dirty = ret != RET_OK;
             }
 
             void handler::hook_fast_poll_timeout(uint8_t ep, uint16_t new_val)
             {
-                (void)zb_nvram_write_dataset(ZB_NVRAM_HA_POLL_CONTROL_DATA);
+                auto ret = ZB_SCHEDULE_APP_CALLBACK(callback_to_save, 0);
+                g_pHandler->dataset_dirty = ret != RET_OK;
+                if (ret != RET_OK)
+                {
+                    //above our pay-grade
+                    if (zbm::g_GlobalErrorHandler)
+                        zbm::g_GlobalErrorHandler(ret);
+                    ZB_ASSERT(false);
+                }
             }
 
             zb_ret_t handler::validate_check_in_interval(zb_uint8_t *value)
@@ -150,6 +166,12 @@ namespace zbm
                         if (callback_on_check_in)
                             callback_on_check_in(ZB_BUF_INVALID);
                         free_buf = false;
+                    }
+
+                    if (dataset_dirty)
+                    {
+                        r = zb_nvram_write_dataset(ZB_NVRAM_HA_POLL_CONTROL_DATA);
+                        dataset_dirty = r != RET_OK;
                     }
                     ZB_SCHEDULE_APP_ALARM(callback_to<&handler::on_no_response>, ep, kCheckInNoResponseInterval);
 
@@ -278,7 +300,8 @@ namespace zbm
                 zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(new_long_poll));
                 //optionally save nvram
                 //ZB_SCHEDULE_CALLBACK(zb_zcl_poll_control_save_nvram, 0);
-                (void)zb_nvram_write_dataset(ZB_NVRAM_HA_POLL_CONTROL_DATA);
+                auto ret = zb_nvram_write_dataset(ZB_NVRAM_HA_POLL_CONTROL_DATA);
+                dataset_dirty = ret != RET_OK;
                 return {};
             }
 
@@ -295,7 +318,8 @@ namespace zbm
                 zb_zdo_pim_set_fast_poll_interval(ZB_QUARTERECONDS_TO_MSEC(new_short_poll));
                 //optionally save nvram
                 //ZB_SCHEDULE_CALLBACK(zb_zcl_poll_control_save_nvram, 0);
-                (void)zb_nvram_write_dataset(ZB_NVRAM_HA_POLL_CONTROL_DATA);
+                auto ret = zb_nvram_write_dataset(ZB_NVRAM_HA_POLL_CONTROL_DATA);
+                dataset_dirty = ret != RET_OK;
                 return {};
             }
         }

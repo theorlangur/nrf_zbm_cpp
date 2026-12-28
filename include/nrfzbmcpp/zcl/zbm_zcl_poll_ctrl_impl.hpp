@@ -43,18 +43,20 @@ namespace zbm
                 cmd_handling_result_t on_set_long_poll_cb(uint32_t new_long_poll);
                 cmd_handling_result_t on_set_short_poll_cb(uint16_t new_short_poll);
 
+                template<std::meta::info method>
+                void on_cmd_handler_validated(uint8_t param, bool ok);
 
                 static cmd_handling_result_t on_check_in_response(cmd_raw_t raw);
                 static cmd_handling_result_t on_fast_poll_stop(cmd_raw_t raw);
                 static cmd_handling_result_t on_set_long_poll(uint32_t new_long_poll);
                 static cmd_handling_result_t on_set_short_poll(uint16_t new_short_poll);
 
-
-                template<std::meta::info method>
-                void on_cmd_handler_validated(uint8_t param, bool ok);
-
                 template<std::meta::info method>
                 static void check_bind_for_cmd_handler(uint8_t param);
+
+                static void callback_to_save(uint8_t param);
+
+                bool dataset_dirty = false;
 
                 template<void (handler::*)(uint8_t)>
                 friend void callback(uint8_t);
