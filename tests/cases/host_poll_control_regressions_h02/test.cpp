@@ -46,6 +46,7 @@ int main()
 {
     zbm::zcl::poll_ctrl_auto_t cluster{};
     handler_t handler{cluster};
+    handler.init(1);
 
     zb_test_state = {};
     std::array<uint8_t, 3> explicit_timeout{1, 40, 0};

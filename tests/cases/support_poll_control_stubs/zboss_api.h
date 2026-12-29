@@ -59,6 +59,10 @@ static inline void zb_test_assert(int condition);
 #define RET_NOT_FOUND 11
 #define RET_INVALID_PARAMETER_1 12
 #define RET_INVALID_PARAMETER_2 13
+#define RET_INVALID_PARAMETER_3 15
+#define RET_INVALID_PARAMETER_4 16
+#define RET_INVALID_PARAMETER_5 17
+#define RET_INVALID_PARAMETER_6 18
 #define RET_OVERFLOW 14
 
 #define ZB_ZCL_STATUS_SUCCESS 0
@@ -451,6 +455,9 @@ typedef struct zb_test_state_s
     zb_time_t turbo_interval_ms;
     unsigned zigbee_cancel_calls;
     unsigned schedule_alarm_calls;
+    unsigned get_alarm_calls;
+    zb_ret_t get_alarm_result;
+    zb_time_t get_alarm_timeout;
     zb_ret_t schedule_callback_result;
     unsigned schedule_callback_calls;
     zb_callback_t scheduled_callback;
@@ -593,8 +600,18 @@ static inline zb_ret_t zigbee_schedule_alarm_cancel(zb_callback_t cb, zb_uint8_t
     ++zb_test_state.zigbee_cancel_calls;
     return RET_OK;
 }
+static inline zb_ret_t zb_schedule_get_alarm_time(zb_callback_t cb, zb_uint8_t param, zb_time_t *timeout_bi)
+{
+    (void)cb;
+    (void)param;
+    ++zb_test_state.get_alarm_calls;
+    if (timeout_bi)
+        *timeout_bi = zb_test_state.get_alarm_timeout;
+    return zb_test_state.get_alarm_result;
+}
 #define ZB_SCHEDULE_APP_ALARM(cb, param, timeout) zigbee_schedule_alarm((cb), (param), (timeout))
 #define ZB_SCHEDULE_APP_ALARM_CANCEL(cb, param) zigbee_schedule_alarm_cancel((cb), (param))
+#define ZB_SCHEDULE_GET_ALARM_TIME(cb, param, timeout_bi) zb_schedule_get_alarm_time((cb), (param), (timeout_bi))
 
 static inline zb_ret_t zb_nvram_write_dataset(zb_uint8_t dataset)
 {
