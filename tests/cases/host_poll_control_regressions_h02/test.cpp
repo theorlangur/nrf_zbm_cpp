@@ -74,8 +74,9 @@ int main()
     CHECK(result.status == RET_OK);
     CHECK(zb_test_state.set_fast_poll_timeout_calls == 0);
     CHECK(zb_test_state.start_fast_poll_calls == 0);
-    CHECK(zb_test_state.stop_fast_poll_calls == 0);
-    CHECK(zb_test_state.pim_calls == 0);
+    CHECK(zb_test_state.stop_fast_poll_calls == 1);
+    CHECK(zb_test_state.pim_calls == 1);
+    CHECK(zb_test_state.zigbee_cancel_calls == 1);
 
     return failures == 0 ? 0 : 1;
 }

@@ -182,27 +182,30 @@ static inline void zb_test_assert(int condition);
 
 /* Poll-control cluster constants used by the public header and implementation. */
 #define ZB_ZCL_CLUSTER_ID_POLL_CONTROL 0x0020
-#define ZB_ZCL_POLL_CONTROL_CLUSTER_REVISION_DEFAULT 1
+#define ZB_ZCL_POLL_CONTROL_CLUSTER_REVISION_DEFAULT 3
 #define ZB_ZCL_ATTR_POLL_CONTROL_CHECKIN_INTERVAL_ID 0x0000
 #define ZB_ZCL_ATTR_POLL_CONTROL_LONG_POLL_INTERVAL_ID 0x0001
 #define ZB_ZCL_ATTR_POLL_CONTROL_SHORT_POLL_INTERVAL_ID 0x0002
 #define ZB_ZCL_ATTR_POLL_CONTROL_FAST_POLL_TIMEOUT_ID 0x0003
-#define ZB_ZCL_ATTR_POLL_CONTROL_ADDR_DATA_ID 0x0004
-#define ZB_ZCL_ATTR_POLL_CONTROL_MIN_CHECKIN_INTERVAL_ID 0x0005
-#define ZB_ZCL_ATTR_POLL_CONTROL_LONG_POLL_MIN_INTERVAL_ID 0x0006
-#define ZB_ZCL_ATTR_POLL_CONTROL_FAST_POLL_MAX_TIMEOUT_ID 0x0007
+#define ZB_ZCL_ATTR_POLL_CONTROL_ADDR_DATA_ID 0xeffe
+#define ZB_ZCL_ATTR_POLL_CONTROL_MIN_CHECKIN_INTERVAL_ID 0x0004
+#define ZB_ZCL_ATTR_POLL_CONTROL_LONG_POLL_MIN_INTERVAL_ID 0x0005
+#define ZB_ZCL_ATTR_POLL_CONTROL_FAST_POLL_MAX_TIMEOUT_ID 0x0006
 #define ZB_ZCL_CMD_POLL_CONTROL_CHECK_IN_ID 0x00
-#define ZB_ZCL_CMD_POLL_CONTROL_CHECK_IN_RESPONSE_ID 0x01
-#define ZB_ZCL_CMD_POLL_CONTROL_FAST_POLL_STOP_ID 0x02
-#define ZB_ZCL_CMD_POLL_CONTROL_SET_LONG_POLL_INTERVAL_ID 0x03
-#define ZB_ZCL_CMD_POLL_CONTROL_SET_SHORT_POLL_INTERVAL_ID 0x04
+#define ZB_ZCL_CMD_POLL_CONTROL_CHECK_IN_RESPONSE_ID 0x00
+#define ZB_ZCL_CMD_POLL_CONTROL_FAST_POLL_STOP_ID 0x01
+#define ZB_ZCL_CMD_POLL_CONTROL_SET_LONG_POLL_INTERVAL_ID 0x02
+#define ZB_ZCL_CMD_POLL_CONTROL_SET_SHORT_POLL_INTERVAL_ID 0x03
 #define ZB_ZCL_POLL_CTRL_INVALID_ADDR 0xffff
 #define ZB_ZCL_POLL_INVALID_EP 0xff
-#define ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE 0xffffffffu
-#define ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_MAX_VALUE 0xfffffffeu
+#define ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE 0x0000
+#define ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_MAX_VALUE 0x6e0000
 #define ZB_ZCL_POLL_CONTROL_FAST_POLL_TIMEOUT_MIN_VALUE 1
-#define ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MAX_VALUE 0xffffffffu
-#define ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MIN_VALUE 1
+#define ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MAX_VALUE 0x6e0000
+#define ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MIN_VALUE 0x04
+#define ZB_ZCL_POLL_CONTROL_LONG_POLL_MIN_INTERVAL_DEFAULT_VALUE ((zb_uint32_t)0)
+#define ZB_ZCL_POLL_CONTROL_SHORT_POLL_INTERVAL_MIN_VALUE 0x01
+#define ZB_ZCL_POLL_CONTROL_SHORT_POLL_INTERVAL_MAX_VALUE 0xffff
 #define ZB_NVRAM_HA_POLL_CONTROL_DATA 5
 #define ZB_ZCL_BROADCAST_ENDPOINT 0xff
 
@@ -453,6 +456,12 @@ typedef struct zb_test_state_s
     zb_callback_t scheduled_callback;
     zb_uint8_t scheduled_param;
     zb_callback_t delayed_callback;
+    zb_callback_t send_status_callback;
+    zb_bufid_t send_status_param;
+    zb_ret_t send_result;
+    zb_bool_t defer_binding_response;
+    zb_callback_t binding_callback;
+    zb_bufid_t binding_param;
     zb_bool_t binding_exists;
     unsigned binding_request_calls;
     zb_aps_check_binding_req_t binding_request;
@@ -622,8 +631,14 @@ static inline zb_ret_t zb_zcl_finish_and_send_packet_new(zb_bufid_t buf, void *d
     zb_uint16_t profile, zb_uint16_t cluster, zb_callback_t cb, zb_bool_t a,
     zb_bool_t b, zb_uint16_t c)
 {
-    (void)buf; (void)data; (void)addr; (void)mode; (void)dst_ep; (void)src_ep;
-    (void)profile; (void)cluster; (void)cb; (void)a; (void)b; (void)c; return RET_OK;
+    (void)data; (void)addr; (void)mode; (void)dst_ep; (void)src_ep;
+    (void)profile; (void)cluster; (void)a; (void)b; (void)c;
+    if (zb_test_state.send_result == RET_OK)
+    {
+        zb_test_state.send_status_callback = cb;
+        zb_test_state.send_status_param = buf;
+    }
+    return zb_test_state.send_result;
 }
 
 static inline void zb_zdo_check_binding_request(zb_bufid_t buf)
@@ -633,6 +648,12 @@ static inline void zb_zdo_check_binding_request(zb_bufid_t buf)
         return;
     ++zb_test_state.binding_request_calls;
     zb_test_state.binding_request = *request;
+    if (zb_test_state.defer_binding_response)
+    {
+        zb_test_state.binding_callback = request->response_cb;
+        zb_test_state.binding_param = buf;
+        return;
+    }
     zb_callback_t response_cb = request->response_cb;
     zb_aps_check_binding_resp_t *response = (zb_aps_check_binding_resp_t *)zb_buf_get_tail_func(buf, sizeof(zb_aps_check_binding_resp_t));
     response->exists = zb_test_state.binding_exists;

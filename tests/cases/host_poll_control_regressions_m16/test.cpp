@@ -22,9 +22,30 @@ namespace
     zbm::zcl::poll_ctrl_auto_t cluster{};
     handler_t handler{cluster};
     alignas(8) uint8_t buffer_storage[128]{};
+    alignas(8) uint8_t send_status_storage[sizeof(zb_zcl_command_send_status_t)]{};
+
+    void complete_send()
+    {
+        CHECK(zb_test_state.send_status_callback != nullptr);
+        if (!zb_test_state.send_status_callback)
+            return;
+
+        auto callback = zb_test_state.send_status_callback;
+        const auto param = zb_test_state.send_status_param;
+        zb_test_state.send_status_callback = nullptr;
+        zb_test_state.buffer_id = param;
+        zb_test_state.buffer_param = send_status_storage;
+        auto *status = reinterpret_cast<zb_zcl_command_send_status_t *>(send_status_storage);
+        status->status = RET_OK;
+        callback(param);
+    }
 
     void run_validated_check_in()
     {
+        // Start a fresh cycle only after the previous send has completed.
+        handler.stop();
+        zb_test_state.delayed_callback = nullptr;
+        zb_test_state.send_status_callback = nullptr;
         zb_test_state.buffer_id = 1;
         zb_test_state.buffer_begin = buffer_storage;
         zb_test_state.buffer_param = buffer_storage;
@@ -34,7 +55,12 @@ namespace
         handler.start();
         CHECK(zb_test_state.delayed_callback != nullptr);
         if (zb_test_state.delayed_callback)
-            zb_test_state.delayed_callback(zb_test_state.buffer_id);
+        {
+            auto callback = zb_test_state.delayed_callback;
+            zb_test_state.delayed_callback = nullptr;
+            callback(zb_test_state.buffer_id);
+        }
+        complete_send();
     }
 }
 

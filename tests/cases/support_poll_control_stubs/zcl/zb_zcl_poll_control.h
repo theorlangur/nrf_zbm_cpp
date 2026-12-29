@@ -3,6 +3,8 @@
 
 #include <zboss_api.h>
 
+#define ZB_ZCL_POLL_CONTROL_FAST_POLL_MAX_TIMEOUT_DEFAULT_VALUE ((zb_uint16_t)0)
+
 /* Host equivalent of the packed ZBOSS Check-In Response payload. */
 typedef struct zb_zcl_poll_control_check_in_res_s
 {
