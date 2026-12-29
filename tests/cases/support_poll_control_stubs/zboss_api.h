@@ -40,8 +40,10 @@ static inline void zb_test_assert(int condition);
 #define ZB_ZDO_INVALID_TSN 0xff
 #define ZB_ALARM_ANY_PARAM 0xff
 #define ZB_ALARM_ALL_CB 0xff
-#define ZB_MILLISECONDS_TO_BEACON_INTERVAL(ms) (ms)
-#define ZB_QUARTERECONDS_TO_BEACON_INTERVAL(qs) (qs)
+#define ZB_BEACON_INTERVAL_USEC 15360U
+#define ZB_MILLISECONDS_TO_BEACON_INTERVAL(ms) \
+    ((zb_time_t)(((zb_uint64_t)(ms) * 1000U + (ZB_BEACON_INTERVAL_USEC - 1U)) / ZB_BEACON_INTERVAL_USEC))
+#define ZB_QUARTERECONDS_TO_BEACON_INTERVAL(qs) ZB_MILLISECONDS_TO_BEACON_INTERVAL(250U * (qs))
 #define ZB_QUARTERECONDS_TO_MSEC(qs) ((qs) * 250)
 #define ZB_BZERO(ptr, size) memset((ptr), 0, (size))
 
@@ -57,12 +59,24 @@ static inline void zb_test_assert(int condition);
 #define RET_BUSY 9
 #define RET_NO_RESOURCES 10
 #define RET_NOT_FOUND 11
+#ifndef RET_INVALID_PARAMETER_1
 #define RET_INVALID_PARAMETER_1 12
+#endif
+#ifndef RET_INVALID_PARAMETER_2
 #define RET_INVALID_PARAMETER_2 13
+#endif
+#ifndef RET_INVALID_PARAMETER_3
 #define RET_INVALID_PARAMETER_3 15
+#endif
+#ifndef RET_INVALID_PARAMETER_4
 #define RET_INVALID_PARAMETER_4 16
+#endif
+#ifndef RET_INVALID_PARAMETER_5
 #define RET_INVALID_PARAMETER_5 17
+#endif
+#ifndef RET_INVALID_PARAMETER_6
 #define RET_INVALID_PARAMETER_6 18
+#endif
 #define RET_OVERFLOW 14
 
 #define ZB_ZCL_STATUS_SUCCESS 0
@@ -414,6 +428,17 @@ typedef zb_ret_t (*zb_nvram_write_app_data_t)(zb_uint8_t, zb_uint32_t);
 typedef zb_uint16_t (*zb_nvram_get_app_data_size_t)(void);
 typedef void (*zb_callback2_t)(zb_uint8_t param, zb_uint16_t cb_param);
 
+#define ZB_TEST_MAX_ALARMS 8
+
+typedef struct zb_test_alarm_s
+{
+    zb_callback_t callback;
+    zb_uint8_t param;
+    zb_bool_t active;
+    zb_time_t timeout_bi;
+    int64_t deadline_us;
+} zb_test_alarm_t;
+
 /* One inline state object is shared by the test and the real implementation TU. */
 typedef struct zb_test_state_s
 {
@@ -447,6 +472,8 @@ typedef struct zb_test_state_s
     zb_uint8_t start_fast_poll_param;
     unsigned stop_fast_poll_calls;
     unsigned pim_calls;
+    unsigned pim_fast_poll_refcount;
+    unsigned pim_stop_without_start_calls;
     zb_bool_t pim_in_fast_poll;
     unsigned set_long_poll_interval_calls;
     zb_time_t long_poll_interval_ms;
@@ -478,6 +505,16 @@ typedef struct zb_test_state_s
     zb_zcl_parsed_hdr_t finish_header;
     unsigned nvram_write_calls;
     zb_ret_t nvram_write_result;
+    int64_t uptime_ms;
+    zb_test_alarm_t alarms[ZB_TEST_MAX_ALARMS];
+    zb_ret_t schedule_alarm_result;
+    zb_bool_t get_alarm_override;
+    zb_bool_t cancel_override[4];
+    zb_callback_t last_scheduled_callback;
+    zb_uint8_t last_scheduled_param;
+    zb_time_t last_scheduled_timeout_bi;
+    zb_callback_t last_canceled_callback;
+    zb_uint8_t last_canceled_param;
     unsigned assertion_failures;
 } zb_test_state_t;
 
@@ -487,6 +524,68 @@ typedef struct zb_test_state_s
 #define ZBM_TEST_INLINE static
 #endif
 ZBM_TEST_INLINE zb_test_state_t zb_test_state = {};
+
+static inline int64_t k_uptime_get(void)
+{
+    return zb_test_state.uptime_ms;
+}
+
+static inline int64_t zb_test_now_us(void)
+{
+    return zb_test_state.uptime_ms * 1000;
+}
+
+static inline zb_test_alarm_t *zb_test_find_alarm(zb_callback_t callback, zb_uint8_t param)
+{
+    for (unsigned i = 0; i < ZB_TEST_MAX_ALARMS; ++i)
+    {
+        zb_test_alarm_t *alarm = &zb_test_state.alarms[i];
+        if (alarm->active && alarm->callback == callback &&
+            (param == ZB_ALARM_ANY_PARAM || alarm->param == param))
+            return alarm;
+    }
+    return 0;
+}
+
+static inline zb_ret_t zb_test_cancel_alarm(zb_callback_t callback, zb_uint8_t param)
+{
+    zb_test_alarm_t *alarm = zb_test_find_alarm(callback, param);
+    if (!alarm)
+        return RET_NOT_FOUND;
+    alarm->active = ZB_FALSE;
+    return RET_OK;
+}
+
+static inline void zb_test_advance_time(int64_t milliseconds)
+{
+    zb_test_state.uptime_ms += milliseconds;
+}
+
+static inline void zb_test_fire_due_alarms(void)
+{
+    // Run one due callback at a time. A callback may cancel another due alarm
+    // or schedule a new one, so re-scan the table after every callback.
+    for (unsigned pass = 0; pass < ZB_TEST_MAX_ALARMS; ++pass)
+    {
+        zb_test_alarm_t due = {0, 0, 0, 0, 0};
+        zb_bool_t found = ZB_FALSE;
+        for (unsigned i = 0; i < ZB_TEST_MAX_ALARMS; ++i)
+        {
+            if (zb_test_state.alarms[i].active &&
+                zb_test_state.alarms[i].deadline_us <= zb_test_now_us())
+            {
+                due = zb_test_state.alarms[i];
+                zb_test_state.alarms[i].active = ZB_FALSE;
+                found = ZB_TRUE;
+                break;
+            }
+        }
+        if (!found)
+            break;
+        if (due.callback)
+            due.callback(due.param);
+    }
+}
 
 static inline void zb_test_assert(int condition)
 {
@@ -571,43 +670,109 @@ static inline void zb_test_process_command_finish(zb_bufid_t buf, zb_zcl_parsed_
 static inline zb_ret_t zb_schedule_alarm_cancel(zb_callback_t cb, zb_uint8_t param, zb_uint8_t *param_ptr)
 {
     unsigned index = zb_test_state.cancel_calls++;
+    zb_test_state.last_canceled_callback = cb;
+    zb_test_state.last_canceled_param = param;
     if (index < 4)
     {
         zb_test_state.cancel_callbacks[index] = cb;
         zb_test_state.cancel_input_params[index] = param;
         zb_test_state.cancel_param_ptrs[index] = param_ptr;
+    }
+
+    const zb_bool_t overridden = index < 4 &&
+        (zb_test_state.cancel_override[index] ||
+         zb_test_state.cancel_results[index] != RET_OK ||
+         zb_test_state.cancel_params[index] != 0);
+    if (overridden)
+    {
         if (param_ptr)
-            *param_ptr = zb_test_state.cancel_params[index];
-        return zb_test_state.cancel_results[index];
+            *param_ptr = index < 4 ? zb_test_state.cancel_params[index] : 0;
+        return index < 4 ? zb_test_state.cancel_results[index] : RET_NOT_FOUND;
+    }
+
+    zb_test_alarm_t *alarm = zb_test_find_alarm(cb, param);
+    if (!alarm)
+    {
+        if (param_ptr)
+            *param_ptr = 0;
+        return RET_NOT_FOUND;
     }
     if (param_ptr)
-        *param_ptr = 0;
-    return RET_NOT_FOUND;
+        *param_ptr = alarm->param;
+    alarm->active = ZB_FALSE;
+    return RET_OK;
 }
 
 static inline zb_ret_t zigbee_schedule_alarm(zb_callback_t cb, zb_uint8_t param, zb_time_t timeout)
 {
-    (void)cb;
-    (void)param;
-    (void)timeout;
     ++zb_test_state.schedule_alarm_calls;
+    zb_test_state.last_scheduled_callback = cb;
+    zb_test_state.last_scheduled_param = param;
+    zb_test_state.last_scheduled_timeout_bi = timeout;
+    if (zb_test_state.schedule_alarm_result != RET_OK)
+        return zb_test_state.schedule_alarm_result;
+
+    zb_test_alarm_t *alarm = 0;
+    for (unsigned i = 0; i < ZB_TEST_MAX_ALARMS; ++i)
+    {
+        if (zb_test_state.alarms[i].active &&
+            zb_test_state.alarms[i].callback == cb &&
+            zb_test_state.alarms[i].param == param)
+        {
+            alarm = &zb_test_state.alarms[i];
+            break;
+        }
+        if (!alarm && !zb_test_state.alarms[i].active)
+            alarm = &zb_test_state.alarms[i];
+    }
+    if (!alarm)
+        return RET_OVERFLOW;
+
+    alarm->callback = cb;
+    alarm->param = param;
+    alarm->active = ZB_TRUE;
+    alarm->timeout_bi = timeout;
+    alarm->deadline_us = zb_test_now_us() + (int64_t)timeout * ZB_BEACON_INTERVAL_USEC;
     return RET_OK;
 }
 static inline zb_ret_t zigbee_schedule_alarm_cancel(zb_callback_t cb, zb_uint8_t param)
 {
-    (void)cb;
-    (void)param;
     ++zb_test_state.zigbee_cancel_calls;
-    return RET_OK;
+    zb_test_state.last_canceled_callback = cb;
+    zb_test_state.last_canceled_param = param;
+    return zb_test_cancel_alarm(cb, param);
 }
 static inline zb_ret_t zb_schedule_get_alarm_time(zb_callback_t cb, zb_uint8_t param, zb_time_t *timeout_bi)
 {
-    (void)cb;
-    (void)param;
     ++zb_test_state.get_alarm_calls;
+    if (zb_test_state.get_alarm_override ||
+        zb_test_state.get_alarm_result != RET_OK ||
+        zb_test_state.get_alarm_timeout != 0)
+    {
+        if (timeout_bi)
+            *timeout_bi = zb_test_state.get_alarm_timeout;
+        return zb_test_state.get_alarm_result;
+    }
+
+    zb_test_alarm_t *alarm = zb_test_find_alarm(cb, param);
+    if (!alarm)
+    {
+        if (timeout_bi)
+            *timeout_bi = 0;
+        return RET_NOT_FOUND;
+    }
     if (timeout_bi)
-        *timeout_bi = zb_test_state.get_alarm_timeout;
-    return zb_test_state.get_alarm_result;
+    {
+        // ZBOSS reports the registered alarm, not a separately computed
+        // wall-clock deadline. A due alarm remains registered until the
+        // scheduler dispatches it.
+        const int64_t remaining_us = alarm->deadline_us - zb_test_now_us();
+        *timeout_bi = remaining_us > 0
+            ? (zb_time_t)((remaining_us + ZB_BEACON_INTERVAL_USEC - 1) /
+                          ZB_BEACON_INTERVAL_USEC)
+            : 0;
+    }
+    return RET_OK;
 }
 #define ZB_SCHEDULE_APP_ALARM(cb, param, timeout) zigbee_schedule_alarm((cb), (param), (timeout))
 #define ZB_SCHEDULE_APP_ALARM_CANCEL(cb, param) zigbee_schedule_alarm_cancel((cb), (param))
@@ -695,17 +860,24 @@ static inline void zb_zdo_pim_start_fast_poll(zb_uint8_t param)
     ++zb_test_state.pim_calls;
     ++zb_test_state.start_fast_poll_calls;
     zb_test_state.start_fast_poll_param = param;
+    ++zb_test_state.pim_fast_poll_refcount;
+    zb_test_state.pim_in_fast_poll = ZB_TRUE;
 }
 static inline void zb_zdo_pim_stop_fast_poll(zb_uint8_t param)
 {
     (void)param;
     ++zb_test_state.pim_calls;
     ++zb_test_state.stop_fast_poll_calls;
-    zb_test_state.pim_in_fast_poll = ZB_FALSE;
+    if (zb_test_state.pim_fast_poll_refcount)
+        --zb_test_state.pim_fast_poll_refcount;
+    else
+        ++zb_test_state.pim_stop_without_start_calls;
+    zb_test_state.pim_in_fast_poll = zb_test_state.pim_fast_poll_refcount != 0;
 }
 static inline zb_bool_t zb_zdo_pim_in_fast_poll(void)
 {
     ++zb_test_state.pim_calls;
+    zb_test_state.pim_in_fast_poll = zb_test_state.pim_fast_poll_refcount != 0;
     return zb_test_state.pim_in_fast_poll;
 }
 static inline void zb_zdo_pim_set_long_poll_interval(zb_time_t timeout)

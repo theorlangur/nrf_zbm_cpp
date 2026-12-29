@@ -28,6 +28,33 @@ namespace
     alignas(8) uint8_t buffer_storage[256]{};
     alignas(8) uint8_t tail_storage[256]{};
 
+    void reset_handler_state()
+    {
+        handler.active = false;
+        handler.pending_start = false;
+        handler.active_response_window = false;
+        handler.pending_check_in = false;
+        handler.at_least_one_response_received = false;
+        handler.fast_poll_active = false;
+        handler.fast_poll_start_timestamp = 0;
+        handler.fast_poll_deadline_ms = 0;
+        handler.last_fast_poll_duration_ms = 0;
+        handler.pending_response_process = 0;
+        handler.in_flight_check_in = 0;
+        handler.in_flight_bind_check = 0;
+        handler.in_flight_check_in_sent = 0;
+    }
+
+    void prepare_fast_poll()
+    {
+        handler.fast_poll_active = true;
+        handler.fast_poll_start_timestamp = 0;
+        handler.fast_poll_deadline_ms = 7680;
+        handler.last_fast_poll_duration_ms = 7680;
+        zb_test_state.pim_fast_poll_refcount = 1;
+        zb_test_state.pim_in_fast_poll = ZB_TRUE;
+    }
+
     zb_zcl_parsed_hdr_t make_header(zb_uint8_t command)
     {
         zb_zcl_parsed_hdr_t header{};
@@ -44,6 +71,7 @@ namespace
                                        zb_uint8_t command, std::size_t data_offset)
     {
         zb_test_state = {};
+        reset_handler_state();
         std::memset(buffer_storage, 0, sizeof(buffer_storage));
         std::memset(tail_storage, 0, sizeof(tail_storage));
 
@@ -91,6 +119,11 @@ namespace
         std::array<uint8_t, 3> payload{1, 40, 0};
         auto header = prepare_buffer(payload.data(), payload.size(),
                                      ZB_ZCL_CMD_POLL_CONTROL_CHECK_IN_RESPONSE_ID, data_offset);
+        prepare_fast_poll();
+        handler.active_response_window = true;
+        // The response arrives while the original watchdog is registered.
+        zb_test_state.get_alarm_override = ZB_TRUE;
+        zb_test_state.get_alarm_result = RET_OK;
         auto result = cluster.on_check_in_response(
             {reinterpret_cast<zb_zcl_parsed_hdr_t *>(tail_storage), zb_test_state.buffer_id});
 
@@ -106,6 +139,7 @@ namespace
         std::array<uint8_t, 1> unused{};
         auto header = prepare_buffer(unused.data(), 0,
                                      ZB_ZCL_CMD_POLL_CONTROL_FAST_POLL_STOP_ID, data_offset);
+        prepare_fast_poll();
         auto result = cluster.on_fast_poll_stop(
             {reinterpret_cast<zb_zcl_parsed_hdr_t *>(tail_storage), zb_test_state.buffer_id});
 

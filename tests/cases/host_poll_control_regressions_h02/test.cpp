@@ -40,6 +40,24 @@ namespace
         return zbm::call_handler_method<check_in_response_cb, std::meta::type_of(check_in_response_cb)>(
             handler, std::span<uint8_t>{raw.data(), raw.size()});
     }
+
+    void prepare_response_window(handler_t &handler)
+    {
+        zb_test_state = {};
+        handler.active_response_window = true;
+        handler.fast_poll_active = true;
+        handler.fast_poll_start_timestamp = 0;
+        handler.fast_poll_deadline_ms = 1000;
+        handler.last_fast_poll_duration_ms = 1000;
+        handler.at_least_one_response_received = false;
+        handler.pending_response_process = 1;
+        // Directly dispatching the response callback represents a response
+        // admitted while the original watchdog was registered.
+        zb_test_state.get_alarm_override = ZB_TRUE;
+        zb_test_state.get_alarm_result = RET_OK;
+        zb_test_state.pim_fast_poll_refcount = 1;
+        zb_test_state.pim_in_fast_poll = ZB_TRUE;
+    }
 }
 
 int main()
@@ -48,7 +66,7 @@ int main()
     handler_t handler{cluster};
     handler.init(1);
 
-    zb_test_state = {};
+    prepare_response_window(handler);
     std::array<uint8_t, 3> explicit_timeout{1, 40, 0};
     auto result = dispatch(handler, explicit_timeout);
     CHECK(result.status == RET_OK);
@@ -60,7 +78,7 @@ int main()
     CHECK(zb_test_state.stop_fast_poll_calls == 1);
     CHECK(zb_test_state.pim_calls == 3);
 
-    zb_test_state = {};
+    prepare_response_window(handler);
     cluster.fast_poll_timeout = 12;
     std::array<uint8_t, 3> cluster_default{1, 0, 0};
     result = dispatch(handler, cluster_default);
@@ -71,7 +89,7 @@ int main()
     CHECK(zb_test_state.stop_fast_poll_calls == 1);
     CHECK(zb_test_state.pim_calls == 3);
 
-    zb_test_state = {};
+    prepare_response_window(handler);
     std::array<uint8_t, 3> do_not_start{0, 40, 0};
     result = dispatch(handler, do_not_start);
     CHECK(result.status == RET_OK);
@@ -79,7 +97,8 @@ int main()
     CHECK(zb_test_state.start_fast_poll_calls == 0);
     CHECK(zb_test_state.stop_fast_poll_calls == 1);
     CHECK(zb_test_state.pim_calls == 1);
-    CHECK(zb_test_state.zigbee_cancel_calls == 1);
+    // The response window stays open; the watchdog is not cancelled here.
+    CHECK(zb_test_state.zigbee_cancel_calls == 0);
 
     return failures == 0 ? 0 : 1;
 }
