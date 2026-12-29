@@ -232,7 +232,15 @@ namespace zbm
                 pending_start = false;
                 uint8_t no_resp_param = 0; //ep ID actually, not a buffer ID
                 uint8_t check_in_param = 0;
+                active_response_window = false;
+                pending_check_in = false;
+                at_least_one_response_received = false;
+                fast_poll_start_timestamp = 0;
+                fast_poll_deadline_ms = 0;
+                stop_fast_poll();
                 auto ret = zb_schedule_alarm_cancel(callback_to<&handler::on_no_response>, ZB_ALARM_ANY_PARAM, &no_resp_param);
+                ZB_ASSERT((ret == RET_OK) || (ret == RET_NOT_FOUND));
+                ret = zb_schedule_alarm_cancel(callback_to<&handler::on_wait_until_the_end_of_fast_poll>, ZB_ALARM_ANY_PARAM, &no_resp_param);
                 ZB_ASSERT((ret == RET_OK) || (ret == RET_NOT_FOUND));
                 ret = zb_schedule_alarm_cancel(callback_to<&handler::send_check_in>, ZB_ALARM_ANY_PARAM, &check_in_param);
                 if ((ret == RET_OK) && (check_in_param != 0))
@@ -242,6 +250,18 @@ namespace zbm
 
             void handler::send_check_in(uint8_t buf)
             {
+                if (active_response_window || fast_poll_active || pending_response_process)
+                {
+                    pending_check_in = true;
+                    if (buf != ZB_BUF_INVALID)
+                    {
+                        if (in_flight_check_in)
+                            end_operation(in_flight_type_t::check_in);
+                        zb_buf_free(buf);
+                    }
+                    return;
+                }
+
                 bool was_active = active;
                 if (buf == ZB_BUF_INVALID)
                 {
@@ -275,7 +295,9 @@ namespace zbm
                 bool _schedule_next_check_in = true;
                 if (ok && active)
                 {
-                    auto r = send_cmd_mem<^^poll_ctrl_basic_auto_t::check_in>::to(param, callback_to<&handler::on_check_in_sent>, ep);
+                    at_least_one_response_received = false;
+                    auto r = send_cmd_mem<^^poll_ctrl_basic_auto_t::check_in>::to(param, callback_to<&handler::on_check_in_sent>, ep, {});
+
                     if (r == RET_OK)
                     {
                         _schedule_next_check_in = false;//will be scheduled in on_check_in_sent
@@ -308,7 +330,7 @@ namespace zbm
                 }
             }
 
-            template<std::meta::info method>
+            template<std::meta::info method, std::meta::info on_failure>
             void handler::on_cmd_handler_validated(uint8_t param, bool ok)
             {
                 uint8_t* pRawParams = (uint8_t*)zb_buf_begin(param);
@@ -317,6 +339,9 @@ namespace zbm
                 static_assert(alignof(zb_zcl_parsed_hdr_t) == 1, "Unexpected alignment requirement of zb_zcl_parsed_hdr_t");
                 if (!ok)
                 {
+                    if constexpr (on_failure != std::meta::info{})
+                        call_handler_method<on_failure, std::meta::type_of(on_failure)>(*g_pHandler, raw_data);
+
                     //finish command with 'failed'
                     ZB_ZCL_PROCESS_COMMAND_FINISH(param, cmd_info, ZB_ZCL_STATUS_ACTION_DENIED);
                 }else
@@ -332,7 +357,7 @@ namespace zbm
                 }
             }
 
-            template<std::meta::info method>
+            template<std::meta::info method, std::meta::info on_failure>
             void handler::check_bind_for_cmd_handler(uint8_t param)
             {
                 zb_zcl_parsed_hdr_t cmd_info;
@@ -340,13 +365,69 @@ namespace zbm
                 uint8_t *pRaw = (uint8_t *)zb_buf_alloc_left(param, sizeof(zb_zcl_parsed_hdr_t));
                 std::memcpy(pRaw, &cmd_info, sizeof(zb_zcl_parsed_hdr_t));//saving zb_zcl_parsed_hdr_t right before expected parameter data
                 //re-using param for bind-check
-                check_bind<&handler::on_cmd_handler_validated<method>>(param);
+                check_bind<&handler::on_cmd_handler_validated<method, on_failure>>(param);
+            }
+
+            void handler::stop_fast_poll()
+            {
+                if (fast_poll_active)
+                    zb_zdo_pim_stop_fast_poll(0);
+                fast_poll_active = false;
+                fast_poll_start_timestamp = 0;
+                fast_poll_deadline_ms = 0;
+                last_fast_poll_duration_ms = 0;
+            }
+
+            bool handler::is_response_window_open() const
+            {
+                zb_time_t tmp;
+                return ZB_SCHEDULE_GET_ALARM_TIME(callback_to<&handler::on_no_response>, ep, &tmp) == RET_OK;
+            }
+
+            void handler::finish_response_window()
+            {
+                if (!active_response_window && !fast_poll_active && !pending_check_in)
+                    return;
+
+                active_response_window = false;
+                stop_fast_poll();
+                if (pending_check_in && pending_response_process == 0)
+                {
+                    pending_check_in = false;
+                    send_check_in(0);
+                }
+            }
+
+            void handler::on_wait_until_the_end_of_fast_poll(uint8_t param)
+            {
+                (void)param;
+                // The deadline may have been extended after this alarm was
+                // scheduled. Re-evaluate it instead of closing early.
+                on_no_response(ZB_BUF_INVALID);
             }
 
             void handler::on_no_response(uint8_t param)
             {
-                //stop fast poll
-                zb_zdo_pim_stop_fast_poll(0);
+                (void)param;
+                if (pending_response_process)
+                    return;
+
+                const auto now = k_uptime_get();
+                if (at_least_one_response_received && fast_poll_active && fast_poll_deadline_ms > now)
+                {
+                    // A response extended the fast-poll window beyond the
+                    // original no-response watchdog. Keep the window alive
+                    // until the longest requested deadline.
+                    const auto left = fast_poll_deadline_ms - now;
+                    const auto ret = ZB_SCHEDULE_APP_ALARM(callback_to<&handler::on_wait_until_the_end_of_fast_poll>, ep,
+                        ZB_MILLISECONDS_TO_BEACON_INTERVAL(left));
+                    if (ret == RET_OK)
+                        return;
+                    // If the wait alarm cannot be scheduled, fail closed and
+                    // release the deferred Check-in instead of waiting forever.
+                }
+
+                finish_response_window();
             }
 
             void handler::on_check_in_sent(uint8_t param)
@@ -365,17 +446,33 @@ namespace zbm
                 zb_zcl_command_send_status_t *cmd_send_status = ZB_BUF_GET_PARAM(param, zb_zcl_command_send_status_t);
                 if (cmd_send_status->status == 0)
                 {
+                    active_response_window = true;
                     ZB_SCHEDULE_APP_ALARM_CANCEL(callback_to<&handler::on_no_response>, ep);
 
                     //re-arm no-response timer
                     //not sure why ref implementation was switching to 'turbo poll'
                     //zb_zdo_pim_start_turbo_poll_packets(0);
-                    ZB_SCHEDULE_APP_ALARM(callback_to<&handler::on_no_response>, ep, kCheckInNoResponseInterval);
-
-                    zb_zdo_pim_set_fast_poll_timeout(kCheckInNoResponseIntervalMS);
-                    zb_zdo_pim_start_fast_poll(0);
+                    const auto alarm_ret = ZB_SCHEDULE_APP_ALARM(callback_to<&handler::on_no_response>, ep, kCheckInNoResponseInterval);
+                    if (alarm_ret == RET_OK)
+                        start_fast_poll(kCheckInNoResponseIntervalMS, false);
+                    else
+                        finish_response_window();
                 }
                 zb_buf_free(param);
+            }
+
+            bool handler::is_wait_for_fast_poll_timer_running() const
+            {
+                zb_time_t tmp;
+                auto ret = ZB_SCHEDULE_GET_ALARM_TIME(callback_to<&handler::on_wait_until_the_end_of_fast_poll>, ep, &tmp);
+                return ret == RET_OK;
+            }
+
+            bool handler::is_no_response_timer_running() const
+            {
+                zb_time_t tmp;
+                auto ret = ZB_SCHEDULE_GET_ALARM_TIME(callback_to<&handler::on_no_response>, ep, &tmp);
+                return ret == RET_OK;
             }
 
             cmd_handling_result_t handler::on_check_in_response(cmd_raw_t raw)
@@ -385,32 +482,90 @@ namespace zbm
                     //validating command arguments size against expectations
                     if (zb_buf_len(raw.param) == sizeof(zb_zcl_poll_control_check_in_res_t))
                     {
-                        check_bind_for_cmd_handler<^^handler::on_check_in_response_cb>(raw.param);
+                        if (!g_pHandler->is_response_window_open())//discarding late response
+                            return {.status = RET_ERROR};
+                        ++g_pHandler->pending_response_process;
+                        check_bind_for_cmd_handler<^^handler::on_check_in_response_cb, ^^handler::on_check_in_response_bind_failed_cb>(raw.param);
                         return {.status = RET_BUSY};
                     }
                 }
                 return {.status = RET_ERROR};
             }
 
-            cmd_handling_result_t handler::on_check_in_response_cb(bool start_fast_poll, uint16_t fast_poll_timeout)
+            void handler::start_fast_poll(unsigned fast_poll_timeout_ms, bool extend)
             {
+                if (fast_poll_timeout_ms == 0)
+                {
+                    stop_fast_poll();
+                    return;
+                }
+
+                const auto now = k_uptime_get();
+                const auto requested_deadline = now + static_cast<int64_t>(fast_poll_timeout_ms);
+                if (!extend || !fast_poll_active || fast_poll_deadline_ms <= now ||
+                    requested_deadline > fast_poll_deadline_ms)
+                {
+                    // Restarting is required to change the PIM timeout. Only
+                    // stop a reference owned by this handler; another client
+                    // may still have fast polling enabled.
+                    stop_fast_poll();
+                    zb_zdo_pim_set_fast_poll_timeout(fast_poll_timeout_ms);
+                    zb_zdo_pim_start_fast_poll(0);
+                    fast_poll_active = true;
+                    fast_poll_start_timestamp = now;
+                    last_fast_poll_duration_ms = fast_poll_timeout_ms;
+                    fast_poll_deadline_ms = requested_deadline;
+                }
+                // Otherwise the existing deadline is later than the requested
+                // one, so the longest requested window already wins.
+            }
+
+            cmd_handling_result_t handler::on_check_in_response_bind_failed_cb()
+            {
+                ZB_ASSERT(pending_response_process > 0);
+                if (pending_response_process)
+                    --pending_response_process;
+                if (pending_response_process == 0 && !is_no_response_timer_running())
+                {
+                    // The watchdog expired while the binding check was in
+                    // flight. Run the same cleanup as a completed response.
+                    on_no_response(ZB_BUF_INVALID);
+                }
+                return {};
+            }
+
+            cmd_handling_result_t handler::on_check_in_response_cb(bool _start_fast_poll, uint16_t fast_poll_timeout)
+            {
+                ZB_ASSERT(pending_response_process > 0);
+                if (pending_response_process)
+                    --pending_response_process;
+                tools::scope_exit_t check_no_response_on_exit = [&]{
+                    if (pending_response_process == 0 && !is_no_response_timer_running())
+                    {
+                        // The watchdog may have expired while this response's
+                        // binding check was in flight.
+                        on_no_response(ZB_BUF_INVALID);
+                    }
+                };
+
+                // Admission was decided when the response arrived. The
+                // asynchronous binding check must not re-open or close that
+                // decision based on the original watchdog alarm.
+
                 if (fast_poll_timeout != 0 && validate_fast_poll_timeout((const uint8_t*)&fast_poll_timeout) != RET_OK)
                     return {.status = RET_INVALID_PARAMETER_2};
 
-                zb_time_t tmp;
-                auto ret = ZB_SCHEDULE_GET_ALARM_TIME(callback_to<&handler::on_no_response>, ep, &tmp);
-                if (ret != RET_OK)//discarding late response
-                    return {.status = RET_ERROR};
-
-                ZB_SCHEDULE_APP_ALARM_CANCEL(callback_to<&handler::on_no_response>, ep);
-                if (start_fast_poll)
+                if (_start_fast_poll)
                 {
-                    if (fast_poll_timeout == 0) fast_poll_timeout = cluster.fast_poll_timeout;
-                    zb_zdo_pim_stop_fast_poll(0);
-                    zb_zdo_pim_set_fast_poll_timeout(ZB_QUARTERECONDS_TO_MSEC(fast_poll_timeout));
-                    zb_zdo_pim_start_fast_poll(0);
-                }else
-                    zb_zdo_pim_stop_fast_poll(0);
+                    if (fast_poll_timeout == 0)
+                        fast_poll_timeout = cluster.fast_poll_timeout;
+                    start_fast_poll(ZB_QUARTERECONDS_TO_MSEC(fast_poll_timeout), true);
+                }
+                else if (!at_least_one_response_received)
+                {
+                    stop_fast_poll();
+                }
+                at_least_one_response_received = true;
                 return {};
             }
 
@@ -430,7 +585,19 @@ namespace zbm
 
             cmd_handling_result_t handler::on_fast_poll_stop_cb()
             {
-                zb_zdo_pim_stop_fast_poll(0);
+                if (is_wait_for_fast_poll_timer_running())
+                {
+                    ZB_SCHEDULE_APP_ALARM_CANCEL(callback_to<&handler::on_wait_until_the_end_of_fast_poll>, ep);
+                    // Close the extended window now. If response binding
+                    // checks are still pending, finish_response_window()
+                    // keeps their Check-in deferred until they complete.
+                    finish_response_window();
+                }
+                else
+                {
+                    stop_fast_poll();
+                }
+
                 if (zb_zdo_pim_in_fast_poll())
                     return {.status = RET_ERROR};
                 else
