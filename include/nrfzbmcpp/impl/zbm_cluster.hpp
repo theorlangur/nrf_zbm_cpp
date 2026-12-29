@@ -373,6 +373,24 @@ namespace zbm
         return ZB_FALSE;
     }
 
+    inline decltype(ZB_ZCL_STATUS_SUCCESS) status_to_zcl_status(zb_ret_t status)
+    {
+        switch(status)
+        {
+            case RET_OK: return ZB_ZCL_STATUS_SUCCESS;
+            case RET_NOT_IMPLEMENTED: return ZB_ZCL_STATUS_UNSUP_CMD;
+            case RET_INVALID_PARAMETER_1: 
+            case RET_INVALID_PARAMETER_2: 
+            case RET_INVALID_PARAMETER_3: 
+            case RET_INVALID_PARAMETER_4: 
+            //case RET_INVALID_PARAMETER_5: //weird, this one doesn't exist
+            case RET_INVALID_PARAMETER_6: 
+                      return ZB_ZCL_STATUS_INVALID_FIELD;
+            default:
+                return ZB_ZCL_STATUS_FAIL;
+        }
+    }
+
     template<std::meta::info cluster_ref, uint8_t ep, uint8_t addHandlingDepth>
     inline zb_bool_t on_cluster_cmd_handling(zb_uint8_t param)
     {
@@ -424,16 +442,9 @@ namespace zbm
             {
                 zb_buf_free(param);
             }
-            else if (status == RET_NOT_IMPLEMENTED)
-            {
-                ZB_ZCL_PROCESS_COMMAND_FINISH(param, cmd_info, ZB_ZCL_STATUS_UNSUP_CMD);
-            }
             else if (status != RET_BUSY)
             {
-                auto zcl_status = status == RET_OK ? ZB_ZCL_STATUS_SUCCESS : ZB_ZCL_STATUS_FAIL;
-                if (status >= RET_INVALID_PARAMETER_1 && status <= RET_INVALID_PARAMETER_6)
-                    zcl_status = ZB_ZCL_STATUS_INVALID_FIELD;
-                ZB_ZCL_PROCESS_COMMAND_FINISH(param, cmd_info, zcl_status);
+                ZB_ZCL_PROCESS_COMMAND_FINISH(param, cmd_info, status_to_zcl_status(status));
             }
         }
 

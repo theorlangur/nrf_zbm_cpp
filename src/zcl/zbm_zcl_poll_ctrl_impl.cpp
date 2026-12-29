@@ -327,7 +327,7 @@ namespace zbm
                         zb_buf_free(param);
                     }else
                     {
-                        ZB_ZCL_PROCESS_COMMAND_FINISH(param, cmd_info, status==RET_OK ? ZB_ZCL_STATUS_SUCCESS : ZB_ZCL_STATUS_INVALID_FIELD);
+                        ZB_ZCL_PROCESS_COMMAND_FINISH(param, cmd_info, status_to_zcl_status(status));
                     }
                 }
             }
@@ -406,6 +406,7 @@ namespace zbm
                 if (start_fast_poll)
                 {
                     if (fast_poll_timeout == 0) fast_poll_timeout = cluster.fast_poll_timeout;
+                    zb_zdo_pim_stop_fast_poll(0);
                     zb_zdo_pim_set_fast_poll_timeout(ZB_QUARTERECONDS_TO_MSEC(fast_poll_timeout));
                     zb_zdo_pim_start_fast_poll(0);
                 }else
