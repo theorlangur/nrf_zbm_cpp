@@ -1,0 +1,140 @@
+diff --git a/lib/zboss/include/osif/libzboss_config.h b/lib/zboss/include/osif/libzboss_config.h
+index 8ba2c36..db7e569 100644
+--- a/lib/zboss/include/osif/libzboss_config.h
++++ b/lib/zboss/include/osif/libzboss_config.h
+@@ -25,7 +25,7 @@
+  * Requires GNU GCC (not a bare "ar" archive of final
+  * machine code—LTO is finalized at the application link).
+  */
+-#define CONFIG_ZBOSS_STACK_LTO y
++//#define CONFIG_ZBOSS_STACK_LTO y
+ 
+ /**
+  * Include NCP related code in ZBOSS library.
+diff --git a/lib/zboss/include/osif/libzboss_config.ed.h b/lib/zboss/include/osif/libzboss_config.ed.h
+index 35ff93a..d2ff9e4 100644
+--- a/lib/zboss/include/osif/libzboss_config.ed.h
++++ b/lib/zboss/include/osif/libzboss_config.ed.h
+@@ -25,7 +25,7 @@
+  * Requires GNU GCC (not a bare "ar" archive of final
+  * machine code—LTO is finalized at the application link).
+  */
+-#define CONFIG_ZBOSS_STACK_LTO y
++//define CONFIG_ZBOSS_STACK_LTO y
+ 
+ /**
+  * Include NCP related code in ZBOSS library.
+diff --git a/lib/zboss/lib/cortex-m33/hard-float/de-lto.ed.sh b/lib/zboss/lib/cortex-m33/hard-float/de-lto.ed.sh
+new file mode 100755
+index 0000000..3062d3d
+--- /dev/null
++++ b/lib/zboss/lib/cortex-m33/hard-float/de-lto.ed.sh
+@@ -0,0 +1,51 @@
++#!/bin/bash
++set -e
++source ~/ncs/toolchains/fbf7391cab/env.sh
++
++target="${1:-libzboss.ed.a}"
++
++if [ ! -f "$target" ]; then
++    echo "Error: Target archive '$target' not found." >&2
++    exit 1
++fi
++
++LTO1=$(arm-zephyr-eabi-gcc -print-prog-name=lto1)
++
++rm -rf "$target.obj" "$target.no_lto_obj"
++mkdir "$target.obj" "$target.no_lto_obj"
++cd "$target.obj"
++arm-zephyr-eabi-ar x "../$target"
++
++total=$(ls -1 *.o | wc -l)
++count=0
++
++for f in *.o; do
++    count=$((count + 1))
++    printf "\r\033[K[%d/%d] de-lto-ing: %s" "$count" "$total" "$f"
++
++    # Check if the object actually contains GCC LTO GIMPLE bytecode
++    if arm-zephyr-eabi-readelf -S "$f" | grep -q "\.gnu\.lto_"; then
++        asm_out="../$target.no_lto_obj/${f%.o}.s"
++        obj_out="../$target.no_lto_obj/${f%.o}_delto.o"
++
++        "$LTO1" -quiet \
++            -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
++            -Os -ffunction-sections -fdata-sections -fno-inline \
++            "$f" -o "$asm_out"
++
++        arm-zephyr-eabi-as \
++            -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
++            "$asm_out" -o "$obj_out"
++
++        rm -f "$asm_out"
++    else
++        # Object is already standard ELF (no LTO sections), copy as-is
++        cp "$f" "../$target.no_lto_obj/${f%.o}_delto.o"
++    fi
++done
++
++printf "\rDone: %d objects processed.%20s\n" "$count" ""
++cd ..
++
++rm -f "$target.no_lto"
++arm-zephyr-eabi-ar rcs "$target.no_lto" "$target.no_lto_obj"/*_delto.o
+diff --git a/lib/zboss/lib/cortex-m33/hard-float/de-lto.sh b/lib/zboss/lib/cortex-m33/hard-float/de-lto.sh
+new file mode 100755
+index 0000000..539091c
+--- /dev/null
++++ b/lib/zboss/lib/cortex-m33/hard-float/de-lto.sh
+@@ -0,0 +1,51 @@
++#!/bin/bash
++set -e
++source ~/ncs/toolchains/fbf7391cab/env.sh
++
++target="${1:-libzboss.a}"
++
++if [ ! -f "$target" ]; then
++    echo "Error: Target archive '$target' not found." >&2
++    exit 1
++fi
++
++LTO1=$(arm-zephyr-eabi-gcc -print-prog-name=lto1)
++
++rm -rf "$target.obj" "$target.no_lto_obj"
++mkdir "$target.obj" "$target.no_lto_obj"
++cd "$target.obj"
++arm-zephyr-eabi-ar x "../$target"
++
++total=$(ls -1 *.o | wc -l)
++count=0
++
++for f in *.o; do
++    count=$((count + 1))
++    printf "\r\033[K[%d/%d] de-lto-ing: %s" "$count" "$total" "$f"
++
++    # Check if the object actually contains GCC LTO GIMPLE bytecode
++    if arm-zephyr-eabi-readelf -S "$f" | grep -q "\.gnu\.lto_"; then
++        asm_out="../$target.no_lto_obj/${f%.o}.s"
++        obj_out="../$target.no_lto_obj/${f%.o}_delto.o"
++
++        "$LTO1" -quiet \
++            -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
++            -Os -ffunction-sections -fdata-sections -fno-inline \
++            "$f" -o "$asm_out"
++
++        arm-zephyr-eabi-as \
++            -mcpu=cortex-m33 -mthumb -mfpu=fpv5-sp-d16 -mfloat-abi=hard \
++            "$asm_out" -o "$obj_out"
++
++        rm -f "$asm_out"
++    else
++        # Object is already standard ELF (no LTO sections), copy as-is
++        cp "$f" "../$target.no_lto_obj/${f%.o}_delto.o"
++    fi
++done
++
++printf "\rDone: %d objects processed.%20s\n" "$count" ""
++cd ..
++
++rm -f "$target.no_lto"
++arm-zephyr-eabi-ar rcs "$target.no_lto" "$target.no_lto_obj"/*_delto.o

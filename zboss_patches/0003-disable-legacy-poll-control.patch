@@ -1,0 +1,91 @@
+diff --git a/lib/zboss/include/zcl/zb_zcl_poll_control.h b/lib/zboss/include/zcl/zb_zcl_poll_control.h
+index 1068729..afa4f9a 100644
+--- a/lib/zboss/include/zcl/zb_zcl_poll_control.h
++++ b/lib/zboss/include/zcl/zb_zcl_poll_control.h
+@@ -685,6 +685,21 @@ void zb_zcl_poll_control_save_nvram(zb_uint8_t param);
+ 
+ /** @endcond */ /* DOXYGEN_ZCL_SECTION */
+ 
++#if defined ZB_ZCL_SUPPORT_CLUSTER_POLL_CONTROL || defined DOXYGEN
++/**
++ * @brief Control ZBOSS's legacy Poll Control server behavior.
++ *
++ * When disabled, ZBOSS does not automatically start the legacy check-in
++ * cycle and does not restore the HA Poll Control address fields. HA dataset
++ * writes leave those two fields zeroed. The Poll Control NVRAM dataset and
++ * application-provided cluster handlers are not disabled.
++ *
++ * Call before ZB_AF_REGISTER_DEVICE_CTX to prevent the automatic start.
++ */
++extern zb_bool_t g_zb_zcl_poll_control_legacy_enabled;
++void zb_zcl_poll_control_set_legacy_enabled(zb_bool_t enabled);
++#endif
++
+ #if defined ZB_ZCL_SUPPORT_CLUSTER_POLL_CONTROL
+ void zb_zcl_poll_control_init_server(void);
+ void zb_zcl_poll_control_init_client(void);
+diff --git a/lib/zboss/src/zcl/zcl_common.c b/lib/zboss/src/zcl/zcl_common.c
+index 02f6d31..dc2438a 100644
+--- a/lib/zboss/src/zcl/zcl_common.c
++++ b/lib/zboss/src/zcl/zcl_common.c
+@@ -67,10 +67,17 @@ static void zb_zcl_init_periodic_activities(zb_uint8_t param)
+   else
+   {
+ #ifdef ZB_HA_ENABLE_POLL_CONTROL_SERVER
+-    zb_uint8_t ep = get_endpoint_by_cluster(ZB_ZCL_CLUSTER_ID_POLL_CONTROL, ZB_ZCL_CLUSTER_SERVER_ROLE);
+-    if (ep != 0U)
++    if (g_zb_zcl_poll_control_legacy_enabled)
+     {
+-      zb_zcl_poll_control_start(param, ep);
++      zb_uint8_t ep = get_endpoint_by_cluster(ZB_ZCL_CLUSTER_ID_POLL_CONTROL, ZB_ZCL_CLUSTER_SERVER_ROLE);
++      if (ep != 0U)
++      {
++        zb_zcl_poll_control_start(param, ep);
++      }
++      else
++      {
++        zb_buf_free(param);
++      }
+     }
+     else
+     {
+diff --git a/lib/zboss/src/zcl/zcl_nvram.c b/lib/zboss/src/zcl/zcl_nvram.c
+index 7cc262c..34f54b4 100644
+--- a/lib/zboss/src/zcl/zcl_nvram.c
++++ b/lib/zboss/src/zcl/zcl_nvram.c
+@@ -142,7 +142,7 @@ void zb_nvram_read_ha_dataset(
+     /********** Poll control Data set *************/
+     endpoint = get_endpoint_by_cluster(ZB_ZCL_CLUSTER_ID_POLL_CONTROL, ZB_ZCL_CLUSTER_SERVER_ROLE);
+     TRACE_MSG(TRACE_ZCL1, "poll control ep %hd", (FMT__H, endpoint));
+-    if (endpoint)
++    if (endpoint && g_zb_zcl_poll_control_legacy_enabled)
+     {
+       zb_zcl_poll_control_srv_cfg_data_t *addr_data;
+ 
+@@ -270,7 +270,7 @@ zb_ret_t zb_nvram_write_ha_dataset(zb_uint8_t page, zb_uint32_t pos)
+   endpoint = get_endpoint_by_cluster(ZB_ZCL_CLUSTER_ID_POLL_CONTROL, ZB_ZCL_CLUSTER_SERVER_ROLE);
+   TRACE_MSG(TRACE_ZCL1, "poll control ep %hd", (FMT__H, endpoint));
+ 
+-  if (endpoint)
++  if (endpoint && g_zb_zcl_poll_control_legacy_enabled)
+   {
+     zb_zcl_poll_control_srv_cfg_data_t *addr_data;
+ 
+diff --git a/lib/zboss/src/zcl/zcl_poll_control_commands.c b/lib/zboss/src/zcl/zcl_poll_control_commands.c
+index 91577c2..bbfeeb3 100644
+--- a/lib/zboss/src/zcl/zcl_poll_control_commands.c
++++ b/lib/zboss/src/zcl/zcl_poll_control_commands.c
+@@ -58,6 +58,13 @@
+     @{
+ */
+ 
++zb_bool_t g_zb_zcl_poll_control_legacy_enabled = ZB_TRUE;
++
++void zb_zcl_poll_control_set_legacy_enabled(zb_bool_t enabled)
++{
++  g_zb_zcl_poll_control_legacy_enabled = enabled ? ZB_TRUE : ZB_FALSE;
++}
++
+ zb_uint8_t gs_poll_control_server_generated_commands[] =
+ {
+   ZB_ZCL_CLUSTER_ID_POLL_CONTROL_SERVER_ROLE_GENERATED_CMD_LIST

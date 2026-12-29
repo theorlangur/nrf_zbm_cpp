@@ -1,0 +1,47 @@
+diff --git a/lib/zboss/include/zboss_api_zdo.h b/lib/zboss/include/zboss_api_zdo.h
+index 0b46f64..a53fd8b 100644
+--- a/lib/zboss/include/zboss_api_zdo.h
++++ b/lib/zboss/include/zboss_api_zdo.h
+@@ -3569,6 +3569,13 @@ void zb_zdo_pim_start_turbo_poll_packets(zb_uint8_t n_packets);
+  */
+ void zb_zdo_pim_set_long_poll_interval(zb_time_t ms);
+ 
++void zb_zdo_pim_set_fast_poll_interval(zb_time_t ms);
++void zb_zdo_pim_set_fast_poll_timeout(zb_time_t ms);
++void zb_zdo_pim_start_fast_poll(zb_uint8_t param);
++void zb_zdo_fast_poll_leave(zb_uint8_t param);
++void zb_zdo_pim_stop_fast_poll(zb_uint8_t param);
++zb_bool_t zb_zdo_pim_in_fast_poll(void);
++
+ #endif /* ZB_USE_INTERNAL_HEADERS */
+ 
+ /**
+diff --git a/subsys/osif/zb_nrf_platform.c b/subsys/osif/zb_nrf_platform.c
+index f3a7d32..4287bed 100644
+--- a/subsys/osif/zb_nrf_platform.c
++++ b/subsys/osif/zb_nrf_platform.c
+@@ -739,6 +739,11 @@ uint32_t zigbee_event_poll(uint32_t timeout_us)
+ 	return k_ticks_to_us_floor32(k_uptime_ticks() - timestamp_poll_start);
+ }
+ 
++k_tid_t zigbee_thread_id()
++{
++	return zboss_tid;
++}
++
+ void zigbee_enable(void)
+ {
+ #if IS_ENABLED(CONFIG_ZIGBEE_PRO_CORE_BEHAVIOR_R22)
+diff --git a/subsys/osif/zb_nrf_platform.h b/subsys/osif/zb_nrf_platform.h
+index 05cc6b9..f6eda32 100644
+--- a/subsys/osif/zb_nrf_platform.h
++++ b/subsys/osif/zb_nrf_platform.h
+@@ -37,6 +37,8 @@ bool zigbee_is_stack_started(void);
+ /**@brief Function for starting the Zigbee thread. */
+ void zigbee_enable(void);
+ 
++k_tid_t zigbee_thread_id();
++
+ #ifdef CONFIG_ZIGBEE_DEBUG_FUNCTIONS
+ /**@brief Function for checking if the ZBOSS thread has been created. */
+ bool zigbee_debug_zboss_thread_is_created(void);
