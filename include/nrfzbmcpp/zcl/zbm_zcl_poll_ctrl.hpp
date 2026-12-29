@@ -144,7 +144,7 @@ namespace zbm
                             if (c.long_poll_interval != 0xffffffff)
                             {
                                 //printk("on_zigbee_start: long poll set to power save %d ms\r\n", (poll_ctrl_cluster.long_poll_interval * 1000 / 4));
-                                zb_zdo_pim_set_long_poll_interval(c.long_poll_interval * 1000 / 4);
+                                zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
                             }
                         }, cfg.start_awake_time);
                 }else
@@ -152,7 +152,7 @@ namespace zbm
                     if (c.long_poll_interval != 0xffffffff)
                     {
                         //printk("on_zigbee_start: long poll set to power save %d ms\r\n", (poll_ctrl_cluster.long_poll_interval * 1000 / 4));
-                        zb_zdo_pim_set_long_poll_interval(c.long_poll_interval * 1000 / 4);
+                        zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
                     }
                 }
             }
