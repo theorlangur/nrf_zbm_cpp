@@ -430,7 +430,10 @@ namespace zbm
             }
             else if (status != RET_BUSY)
             {
-                ZB_ZCL_PROCESS_COMMAND_FINISH(param, cmd_info, status==RET_OK ? ZB_ZCL_STATUS_SUCCESS : ZB_ZCL_STATUS_INVALID_FIELD);
+                auto zcl_status = status == RET_OK ? ZB_ZCL_STATUS_SUCCESS : ZB_ZCL_STATUS_FAIL;
+                if (status >= RET_INVALID_PARAMETER_1 && status <= RET_INVALID_PARAMETER_6)
+                    zcl_status = ZB_ZCL_STATUS_INVALID_FIELD;
+                ZB_ZCL_PROCESS_COMMAND_FINISH(param, cmd_info, zcl_status);
             }
         }
 
