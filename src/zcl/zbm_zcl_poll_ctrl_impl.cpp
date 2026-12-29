@@ -394,6 +394,14 @@ namespace zbm
 
             cmd_handling_result_t handler::on_check_in_response_cb(bool start_fast_poll, uint16_t fast_poll_timeout)
             {
+                if (fast_poll_timeout != 0 && validate_fast_poll_timeout((const uint8_t*)&fast_poll_timeout) != RET_OK)
+                    return {.status = RET_INVALID_PARAMETER_2};
+
+                zb_time_t tmp;
+                auto ret = ZB_SCHEDULE_GET_ALARM_TIME(callback_to<&handler::on_no_response>, ep, &tmp);
+                if (ret != RET_OK)//discarding late response
+                    return {.status = RET_ERROR};
+
                 ZB_SCHEDULE_APP_ALARM_CANCEL(callback_to<&handler::on_no_response>, ep);
                 if (start_fast_poll)
                 {
