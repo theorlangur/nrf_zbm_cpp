@@ -57,7 +57,8 @@ int main()
     CHECK(zb_test_state.fast_poll_timeout_ms == 10000);
     CHECK(zb_test_state.start_fast_poll_calls == 1);
     CHECK(zb_test_state.start_fast_poll_param == 0);
-    CHECK(zb_test_state.pim_calls == 2);
+    CHECK(zb_test_state.stop_fast_poll_calls == 1);
+    CHECK(zb_test_state.pim_calls == 3);
 
     zb_test_state = {};
     cluster.fast_poll_timeout = 12;
@@ -67,7 +68,8 @@ int main()
     CHECK(zb_test_state.set_fast_poll_timeout_calls == 1);
     CHECK(zb_test_state.fast_poll_timeout_ms == 3000);
     CHECK(zb_test_state.start_fast_poll_calls == 1);
-    CHECK(zb_test_state.pim_calls == 2);
+    CHECK(zb_test_state.stop_fast_poll_calls == 1);
+    CHECK(zb_test_state.pim_calls == 3);
 
     zb_test_state = {};
     std::array<uint8_t, 3> do_not_start{0, 40, 0};
