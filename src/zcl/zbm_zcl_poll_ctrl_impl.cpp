@@ -1,4 +1,5 @@
 #include <nrfzbmcpp/zcl/zbm_zcl_poll_ctrl.hpp>
+#include <zcl/zb_zcl_poll_control.h>
 
 namespace zbm
 {
@@ -9,12 +10,6 @@ namespace zbm
             zb_time_t kCheckInNoResponseIntervalMS = 7680;
             zb_time_t kCheckInNoResponseInterval = ZB_MILLISECONDS_TO_BEACON_INTERVAL(kCheckInNoResponseIntervalMS);
             constinit static handler *g_pHandler = nullptr;
-
-            consteval size_t get_param_total_size(std::meta::info m)
-            {
-                auto params = std::meta::parameters_of(std::meta::type_of(m));
-                return std::ranges::fold_left(params, 0, [](size_t s, std::meta::info param){return s + std::meta::size_of(param);});
-            }
 
             template<void (handler::*MemberMethod)(uint8_t)>
             void callback(uint8_t b) { return (g_pHandler->*MemberMethod)(b); }
@@ -114,7 +109,7 @@ namespace zbm
                 check_binding_req = ZB_BUF_GET_PARAM(buf, zb_aps_check_binding_req_t);
                 ZB_BZERO(check_binding_req, sizeof(*check_binding_req));
 
-                check_binding_req->src_endpoint = ZB_ZCL_BROADCAST_ENDPOINT;
+                check_binding_req->src_endpoint = g_pHandler->ep;
                 check_binding_req->cluster_id = ZB_ZCL_CLUSTER_ID_POLL_CONTROL;
                 check_binding_req->response_cb = generic_check_bind_handler<cb>;
                 zb_zdo_check_binding_request(buf);
@@ -145,7 +140,7 @@ namespace zbm
 
             void handler::send_check_in(uint8_t buf)
             {
-                if (buf == 0)
+                if (buf == ZB_BUF_INVALID)
                 {
                     zb_buf_get_out_delayed(callback_to<&handler::send_check_in>);
                     return;
@@ -189,10 +184,9 @@ namespace zbm
             template<std::meta::info method>
             void handler::on_cmd_handler_validated(uint8_t param, bool ok)
             {
-                constexpr size_t params_size = get_param_total_size(method);
                 uint8_t* pRawParams = (uint8_t*)zb_buf_begin(param);
-                zb_zcl_parsed_hdr_t *cmd_info = (zb_zcl_parsed_hdr_t *)(pRawParams + params_size);
-                std::span<uint8_t> raw_data{pRawParams, zb_buf_len(param)};
+                zb_zcl_parsed_hdr_t *cmd_info = (zb_zcl_parsed_hdr_t *)(pRawParams);
+                std::span<uint8_t> raw_data{(pRawParams + sizeof(zb_zcl_parsed_hdr_t)), zb_buf_len(param) - sizeof(zb_zcl_parsed_hdr_t)};
                 static_assert(alignof(zb_zcl_parsed_hdr_t) == 1, "Unexpected alignment requirement of zb_zcl_parsed_hdr_t");
                 if (!ok)
                 {
@@ -214,15 +208,13 @@ namespace zbm
             template<std::meta::info method>
             void handler::check_bind_for_cmd_handler(uint8_t param)
             {
-                constexpr size_t params_size = get_param_total_size(method);
-                uint8_t* pRaw = (uint8_t*)zb_buf_begin(param);
-                pRaw += params_size;
-                zb_zcl_parsed_hdr_t *cmd_info = ZB_BUF_GET_PARAM(param, zb_zcl_parsed_hdr_t);
-                memcpy(pRaw, cmd_info, sizeof(zb_zcl_parsed_hdr_t));//saving zb_zcl_parsed_hdr_t right after expected parameter data
+                zb_zcl_parsed_hdr_t cmd_info;
+                std::memcpy(&cmd_info, ZB_BUF_GET_PARAM(param, zb_zcl_parsed_hdr_t), sizeof(zb_zcl_parsed_hdr_t));
+                uint8_t *pRaw = (uint8_t *)zb_buf_alloc_left(param, sizeof(zb_zcl_parsed_hdr_t));
+                std::memcpy(pRaw, &cmd_info, sizeof(zb_zcl_parsed_hdr_t));//saving zb_zcl_parsed_hdr_t right before expected parameter data
                 //re-using param for bind-check
                 check_bind<&handler::on_cmd_handler_validated<method>>(param);
             }
-
 
             void handler::on_no_response(uint8_t param)
             {
@@ -249,8 +241,12 @@ namespace zbm
             {
                 if (g_pHandler) 
                 {
-                    check_bind_for_cmd_handler<^^handler::on_check_in_response_cb>(raw.param);
-                    return {.status = RET_BUSY};
+                    //validating command arguments size against expectations
+                    if (zb_buf_len(raw.param) == sizeof(zb_zcl_poll_control_check_in_res_t))
+                    {
+                        check_bind_for_cmd_handler<^^handler::on_check_in_response_cb>(raw.param);
+                        return {.status = RET_BUSY};
+                    }
                 }
                 return {.status = RET_ERROR};
             }
@@ -270,9 +266,12 @@ namespace zbm
             {
                 if (g_pHandler) 
                 {
-                    check_bind_for_cmd_handler<^^handler::on_fast_poll_stop_cb>(raw.param);
-                    return {.status = RET_BUSY};
-                    //return g_pHandler->on_fast_poll_stop_cb();
+                    //validating command arguments size against expectations
+                    if (zb_buf_len(raw.param) == 0)
+                    {
+                        check_bind_for_cmd_handler<^^handler::on_fast_poll_stop_cb>(raw.param);
+                        return {.status = RET_BUSY};
+                    }
                 }
                 return {.status = RET_ERROR};
             }
