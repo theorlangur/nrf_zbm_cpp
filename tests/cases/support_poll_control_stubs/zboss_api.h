@@ -454,6 +454,12 @@ typedef struct zb_test_state_s
     zb_uint8_t scheduled_param;
     zb_callback_t delayed_callback;
     zb_bool_t binding_exists;
+    unsigned binding_request_calls;
+    zb_aps_check_binding_req_t binding_request;
+    unsigned finish_calls;
+    zb_bufid_t finish_buf;
+    zb_uint8_t finish_status;
+    zb_zcl_parsed_hdr_t finish_header;
     unsigned nvram_write_calls;
     zb_ret_t nvram_write_result;
     unsigned assertion_failures;
@@ -538,9 +544,11 @@ static inline zb_ret_t zb_buf_get_status(zb_bufid_t buf) { (void)buf; return RET
 
 static inline void zb_test_process_command_finish(zb_bufid_t buf, zb_zcl_parsed_hdr_t *info, zb_uint8_t status)
 {
-    (void)buf;
-    (void)info;
-    (void)status;
+    ++zb_test_state.finish_calls;
+    zb_test_state.finish_buf = buf;
+    zb_test_state.finish_status = status;
+    if (info)
+        zb_test_state.finish_header = *info;
 }
 #define ZB_ZCL_PROCESS_COMMAND_FINISH(buf, info, status) zb_test_process_command_finish((buf), (info), (status))
 
@@ -623,6 +631,8 @@ static inline void zb_zdo_check_binding_request(zb_bufid_t buf)
     zb_aps_check_binding_req_t *request = (zb_aps_check_binding_req_t *)zb_buf_get_tail_func(buf, sizeof(zb_aps_check_binding_req_t));
     if (!request || !request->response_cb)
         return;
+    ++zb_test_state.binding_request_calls;
+    zb_test_state.binding_request = *request;
     zb_callback_t response_cb = request->response_cb;
     zb_aps_check_binding_resp_t *response = (zb_aps_check_binding_resp_t *)zb_buf_get_tail_func(buf, sizeof(zb_aps_check_binding_resp_t));
     response->exists = zb_test_state.binding_exists;
