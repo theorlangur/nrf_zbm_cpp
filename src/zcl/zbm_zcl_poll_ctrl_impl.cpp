@@ -60,34 +60,116 @@ namespace zbm
                 }
             }
 
-            zb_ret_t handler::validate_check_in_interval(zb_uint8_t *value)
+            zb_ret_t handler::validate_check_in_interval(const zb_uint8_t *value)
             {
                 uint32_t v;
                 memcpy(&v, value, sizeof(v));
                 if (v > ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_MAX_VALUE)
                     return RET_ERROR;
-                if (g_pHandler->type_size == sizeof(poll_ctrl_auto_t))
+                if ((v != ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE) && g_pHandler->type_size == sizeof(poll_ctrl_auto_t))
                 {
                     poll_ctrl_auto_t *pFull = static_cast<poll_ctrl_auto_t *>(&g_pHandler->cluster);
                     if (v < pFull->check_in_interval_min)
+                        return RET_ERROR;
+                    if (v < g_pHandler->cluster.long_poll_interval)
                         return RET_ERROR;
                 }
                 return RET_OK;
             }
 
-            zb_ret_t handler::validate_fast_poll_timeout(zb_uint8_t *value)
+            zb_ret_t handler::validate_long_poll_interval(const zb_uint8_t *value)
+            {
+                uint32_t v;
+                memcpy(&v, value, sizeof(v));
+
+                if (v < ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MIN_VALUE || v > ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MAX_VALUE)
+                    return RET_ERROR;
+
+                if (g_pHandler->type_size == sizeof(poll_ctrl_auto_t))
+                {
+                    poll_ctrl_auto_t *pFull = static_cast<poll_ctrl_auto_t *>(&g_pHandler->cluster);
+                    if ((pFull->long_poll_interval_min > ZB_ZCL_POLL_CONTROL_LONG_POLL_MIN_INTERVAL_DEFAULT_VALUE) && v < pFull->long_poll_interval_min)
+                        return RET_ERROR;
+                }
+
+                if (v > g_pHandler->cluster.check_in_interval)
+                    return RET_ERROR;
+                if (v < g_pHandler->cluster.short_poll_interval)
+                    return RET_ERROR;
+
+                return RET_OK;
+            }
+
+
+            zb_ret_t handler::validate_short_poll_interval(const zb_uint8_t *value)
             {
                 uint16_t v;
                 memcpy(&v, value, sizeof(v));
+
+                if (v < ZB_ZCL_POLL_CONTROL_SHORT_POLL_INTERVAL_MIN_VALUE || v > ZB_ZCL_POLL_CONTROL_SHORT_POLL_INTERVAL_MAX_VALUE)
+                    return RET_ERROR;
+                if (v > g_pHandler->cluster.long_poll_interval)
+                    return RET_ERROR;
+
+                return RET_OK;
+            }
+
+            zb_ret_t handler::validate_fast_poll_timeout(const zb_uint8_t *value)
+            {
+                uint16_t v;
+                memcpy(&v, value, sizeof(v));
+
                 if (v < ZB_ZCL_POLL_CONTROL_FAST_POLL_TIMEOUT_MIN_VALUE)
                     return RET_ERROR;
                 if (g_pHandler->type_size == sizeof(poll_ctrl_auto_t))
                 {
                     poll_ctrl_auto_t *pFull = static_cast<poll_ctrl_auto_t *>(&g_pHandler->cluster);
-                    if (v > pFull->fast_poll_timeout_max)
+                    if ((pFull->fast_poll_timeout_max > ZB_ZCL_POLL_CONTROL_FAST_POLL_MAX_TIMEOUT_DEFAULT_VALUE) && v > pFull->fast_poll_timeout_max)
                         return RET_ERROR;
                 }
                 return RET_OK;
+            }
+
+            void handler::start_operation(in_flight_type_t t)
+            {
+                switch(t)
+                {
+                    case in_flight_type_t::check_in:
+                        ++in_flight_check_in;
+                        ZB_ASSERT(in_flight_check_in <= 1);
+                        break;
+                    case in_flight_type_t::check_bind:
+                        ++in_flight_bind_check;
+                        break;
+                    case in_flight_type_t::check_in_sent:
+                        ++in_flight_check_in_sent;
+                        ZB_ASSERT(in_flight_check_in_sent <= 1);
+                        break;
+                }
+            }
+
+            void handler::end_operation(in_flight_type_t t)
+            {
+                switch(t)
+                {
+                    case in_flight_type_t::check_in:
+                        ZB_ASSERT(in_flight_check_in);
+                        --in_flight_check_in;
+                        break;
+                    case in_flight_type_t::check_in_sent:
+                        ZB_ASSERT(in_flight_check_in_sent);
+                        --in_flight_check_in_sent;
+                        break;
+                    case in_flight_type_t::check_bind:
+                        ZB_ASSERT(in_flight_bind_check);
+                        --in_flight_bind_check;
+                        break;
+                }
+                if ((get_in_flight_operations() == 0) && pending_start)
+                {
+                    pending_start = false;
+                    start();
+                }
             }
 
             template<auto CB>
@@ -100,6 +182,7 @@ namespace zbm
                 {
                     (g_pHandler->*CB)(param, check_binding_resp->exists);
                 }
+                g_pHandler->end_operation(in_flight_type_t::check_bind);
             }
 
             template<auto cb>
@@ -109,10 +192,16 @@ namespace zbm
                 check_binding_req = ZB_BUF_GET_PARAM(buf, zb_aps_check_binding_req_t);
                 ZB_BZERO(check_binding_req, sizeof(*check_binding_req));
 
+                g_pHandler->start_operation(in_flight_type_t::check_bind);
                 check_binding_req->src_endpoint = g_pHandler->ep;
                 check_binding_req->cluster_id = ZB_ZCL_CLUSTER_ID_POLL_CONTROL;
                 check_binding_req->response_cb = generic_check_bind_handler<cb>;
                 zb_zdo_check_binding_request(buf);
+            }
+
+            uint8_t handler::get_in_flight_operations() const
+            {
+                return in_flight_check_in + in_flight_bind_check + in_flight_check_in_sent;
             }
 
             void handler::init(uint8_t _ep)
@@ -123,11 +212,24 @@ namespace zbm
 
             void handler::start()
             {
+                if (active)
+                    return;
+
+                if (get_in_flight_operations())
+                {
+                    //operations from previous 'start-stop' cycle didn't finish
+                    //need to wait for them first, only then start new
+                    pending_start = true;
+                    return;
+                }
+                active = true;
                 send_check_in(0);
             }
 
             void handler::stop()
             {
+                active = false;
+                pending_start = false;
                 uint8_t no_resp_param = 0; //ep ID actually, not a buffer ID
                 uint8_t check_in_param = 0;
                 auto ret = zb_schedule_alarm_cancel(callback_to<&handler::on_no_response>, ZB_ALARM_ANY_PARAM, &no_resp_param);
@@ -140,9 +242,26 @@ namespace zbm
 
             void handler::send_check_in(uint8_t buf)
             {
+                bool was_active = active;
                 if (buf == ZB_BUF_INVALID)
                 {
+                    if (in_flight_check_in)
+                    {
+                        //not more than one may be in flight at any given moment
+                        end_operation(in_flight_type_t::check_in);
+                        //this means allocating out buffer has failed
+                    }
+                    if (!was_active) return;
+                    start_operation(in_flight_type_t::check_in);
                     zb_buf_get_out_delayed(callback_to<&handler::send_check_in>);
+                    return;
+                }
+                end_operation(in_flight_type_t::check_in);
+                if (!was_active)
+                {
+                    //it may have been actually restarted as a result of end_operation
+                    //but it has nothing to do with this particular send_check_in call
+                    zb_buf_free(buf);
                     return;
                 }
 
@@ -153,11 +272,14 @@ namespace zbm
             void handler::send_check_in_validated(uint8_t param, bool ok)
             {
                 bool free_buf = true;
-                if (ok)
+                bool _schedule_next_check_in = true;
+                if (ok && active)
                 {
                     auto r = send_cmd_mem<^^poll_ctrl_basic_auto_t::check_in>::to(param, callback_to<&handler::on_check_in_sent>, ep);
                     if (r == RET_OK)
                     {
+                        _schedule_next_check_in = false;//will be scheduled in on_check_in_sent
+                        start_operation(in_flight_type_t::check_in_sent);
                         if (callback_on_check_in)
                             callback_on_check_in(ZB_BUF_INVALID);
                         free_buf = false;
@@ -168,17 +290,22 @@ namespace zbm
                         r = zb_nvram_write_dataset(ZB_NVRAM_HA_POLL_CONTROL_DATA);
                         dataset_dirty = r != RET_OK;
                     }
-                    ZB_SCHEDULE_APP_ALARM(callback_to<&handler::on_no_response>, ep, kCheckInNoResponseInterval);
-
-                    zb_zdo_pim_set_fast_poll_timeout(kCheckInNoResponseIntervalMS);
-                    zb_zdo_pim_start_fast_poll(0);
                 }
 
                 if (free_buf)
                     zb_buf_free(param);
 
-                //schedule next check-in either way
-                ZB_SCHEDULE_APP_ALARM(callback_to<&handler::send_check_in>, 0, ZB_QUARTERECONDS_TO_BEACON_INTERVAL(cluster.check_in_interval));
+                schedule_next_check_in(_schedule_next_check_in && active);
+            }
+
+
+            void handler::schedule_next_check_in(bool active_state)
+            {
+                if (active_state && cluster.check_in_interval)
+                {
+                    //schedule next check-in either way
+                    ZB_SCHEDULE_APP_ALARM(callback_to<&handler::send_check_in>, 0, ZB_QUARTERECONDS_TO_BEACON_INTERVAL(cluster.check_in_interval));
+                }
             }
 
             template<std::meta::info method>
@@ -224,6 +351,17 @@ namespace zbm
 
             void handler::on_check_in_sent(uint8_t param)
             {
+                bool was_active = active;
+                end_operation(in_flight_type_t::check_in_sent);
+                if (!was_active)
+                {
+                    zb_buf_free(param);
+                    return;
+                }
+
+                //regardless of the command send status we schedule the next check-in
+                schedule_next_check_in(was_active);
+
                 zb_zcl_command_send_status_t *cmd_send_status = ZB_BUF_GET_PARAM(param, zb_zcl_command_send_status_t);
                 if (cmd_send_status->status == 0)
                 {
@@ -233,6 +371,9 @@ namespace zbm
                     //not sure why ref implementation was switching to 'turbo poll'
                     //zb_zdo_pim_start_turbo_poll_packets(0);
                     ZB_SCHEDULE_APP_ALARM(callback_to<&handler::on_no_response>, ep, kCheckInNoResponseInterval);
+
+                    zb_zdo_pim_set_fast_poll_timeout(kCheckInNoResponseIntervalMS);
+                    zb_zdo_pim_start_fast_poll(0);
                 }
                 zb_buf_free(param);
             }
@@ -253,12 +394,14 @@ namespace zbm
 
             cmd_handling_result_t handler::on_check_in_response_cb(bool start_fast_poll, uint16_t fast_poll_timeout)
             {
+                ZB_SCHEDULE_APP_ALARM_CANCEL(callback_to<&handler::on_no_response>, ep);
                 if (start_fast_poll)
                 {
                     if (fast_poll_timeout == 0) fast_poll_timeout = cluster.fast_poll_timeout;
                     zb_zdo_pim_set_fast_poll_timeout(ZB_QUARTERECONDS_TO_MSEC(fast_poll_timeout));
                     zb_zdo_pim_start_fast_poll(0);
-                }
+                }else
+                    zb_zdo_pim_stop_fast_poll(0);
                 return {};
             }
 
@@ -293,7 +436,7 @@ namespace zbm
 
             cmd_handling_result_t handler::on_set_long_poll_cb(uint32_t new_long_poll)
             {
-                if (new_long_poll > ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MAX_VALUE || new_long_poll < ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MIN_VALUE)
+                if (validate_long_poll_interval((const uint8_t*)&new_long_poll) != RET_OK)
                     return {.status = RET_INVALID_PARAMETER_1};
                 cluster.long_poll_interval = new_long_poll;
                 zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(new_long_poll));
@@ -312,8 +455,11 @@ namespace zbm
 
             cmd_handling_result_t handler::on_set_short_poll_cb(uint16_t new_short_poll)
             {
+                if (validate_short_poll_interval((const uint8_t*)&new_short_poll) != RET_OK)
+                    return {.status = RET_INVALID_PARAMETER_1};
+
                 if (g_pHandler)
-                cluster.short_poll_interval = new_short_poll;
+                    cluster.short_poll_interval = new_short_poll;
                 zb_zdo_pim_set_fast_poll_interval(ZB_QUARTERECONDS_TO_MSEC(new_short_poll));
                 //optionally save nvram
                 //ZB_SCHEDULE_CALLBACK(zb_zcl_poll_control_save_nvram, 0);

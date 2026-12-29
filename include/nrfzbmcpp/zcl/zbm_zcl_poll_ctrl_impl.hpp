@@ -9,12 +9,23 @@ namespace zbm
     {
         struct poll_ctrl_basic_auto_t;
         namespace poll_ctrl_impl{
+            enum class in_flight_type_t
+            {
+                check_in,
+                check_in_sent,
+                check_bind
+            };
             struct handler
             {
                 poll_ctrl_basic_auto_t &cluster;
                 zb_callback_t callback_on_check_in{};
                 uint8_t type_size;
                 uint8_t ep = 0;
+                uint8_t in_flight_check_in = 0;
+                uint8_t in_flight_bind_check = 0;
+                uint8_t in_flight_check_in_sent = 0;
+                bool active = false;
+                bool pending_start = false;
 
                 template<class T> requires std::is_base_of_v<poll_ctrl_basic_auto_t, T>
                 constexpr handler(T &c): cluster(c), type_size(sizeof(T))
@@ -30,13 +41,21 @@ namespace zbm
                 static void hook_check_in_interval(uint8_t ep, uint32_t new_val);
                 static void hook_fast_poll_timeout(uint8_t ep, uint16_t new_val);
 
-                static  zb_ret_t validate_check_in_interval(zb_uint8_t *value);
-                static  zb_ret_t validate_fast_poll_timeout(zb_uint8_t *value);
+                static  zb_ret_t validate_check_in_interval(const zb_uint8_t *value);
+                static  zb_ret_t validate_fast_poll_timeout(const zb_uint8_t *value);
+                static  zb_ret_t validate_long_poll_interval(const zb_uint8_t *value);
+                static  zb_ret_t validate_short_poll_interval(const zb_uint8_t *value);
             private:
                 void send_check_in(uint8_t buf);
                 void send_check_in_validated(uint8_t param, bool ok);
                 void on_check_in_sent(uint8_t param);
                 void on_no_response(uint8_t param);
+
+                void start_operation(in_flight_type_t t);
+                void end_operation(in_flight_type_t t);
+                uint8_t get_in_flight_operations() const;
+
+                void schedule_next_check_in(bool active_state);
 
                 cmd_handling_result_t on_check_in_response_cb(bool start_fast_poll, uint16_t fast_poll_timeout);
                 cmd_handling_result_t on_fast_poll_stop_cb();
@@ -65,6 +84,12 @@ namespace zbm
 
                 template<std::meta::info method, std::meta::info call_type, class T, class... FixedArgs>
                 friend cmd_handling_result_t zbm::call_handler_method(T &o, std::span<uint8_t> raw_data, FixedArgs... fixedArgs);
+
+
+                template<auto cb>
+                friend void check_bind(uint8_t buf);
+                template<auto CB>
+                friend void generic_check_bind_handler(uint8_t param);
             };
         }
     }

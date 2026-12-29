@@ -161,7 +161,7 @@ namespace zbm
             auto params = std::meta::parameters_of(func_type);
             if (params.size() != 1)
                 return validate_issue_t::ArgCount;
-            if (params[0] != std::meta::dealias(^^zb_uint8_t *))
+            if ((params[0] != std::meta::dealias(^^zb_uint8_t *)) && (params[0] != std::meta::dealias(^^const zb_uint8_t *)))
                 return validate_issue_t::ArgDataPtr;
             return validate_issue_t::Ok;
         }
