@@ -409,7 +409,7 @@ namespace zbm
                 std::memcpy(&cmd_info, ZB_BUF_GET_PARAM(param, zb_zcl_parsed_hdr_t), sizeof(zb_zcl_parsed_hdr_t));
                 uint8_t *pRaw = (uint8_t *)zb_buf_begin(param);
                 std::memcpy(args, pRaw, param_size);
-                zb_buf_reuse(param);
+
                 pRaw = (uint8_t*)zb_buf_initial_alloc(param, param_size + sizeof(zb_zcl_parsed_hdr_t));
                 std::memcpy(pRaw, &cmd_info, sizeof(cmd_info));
                 std::memcpy(pRaw + sizeof(cmd_info), args, sizeof(args));
