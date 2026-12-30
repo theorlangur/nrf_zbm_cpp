@@ -31,6 +31,32 @@ typedef void (*zb_callback_t)(zb_uint8_t);
 typedef uint8_t zb_zcl_status_t;
 typedef uint8_t zb_zcl_attr_access_t;
 
+/* Host model of the default ZBOSS mult-buffer layout.  These definitions are
+ * for the device-free tests; target builds use the real ZBOSS headers. */
+#ifndef ZB_IO_BUF_SIZE
+#define ZB_IO_BUF_SIZE 152U
+#endif
+#ifndef ZB_BUF_ALLOC_ALIGN
+#define ZB_BUF_ALLOC_ALIGN 4U
+#endif
+
+typedef struct zb_buf_hdr_s
+{
+    zb_ret_t status;
+    zb_uint16_t len;
+    zb_uint16_t data_offset;
+    zb_uint8_t tail_len;
+    zb_uint8_t handle;
+    zb_uint8_t flags;
+    zb_uint8_t multiplicity;
+} __attribute__((packed)) zb_buf_hdr_t;
+
+typedef struct zb_mult_buf_s
+{
+    zb_buf_hdr_t hdr;
+    zb_uint8_t buf[ZB_IO_BUF_SIZE];
+} zb_mult_buf_t;
+
 #define ZB_TRUE 1
 #define ZB_FALSE 0
 #define ZB_BUF_INVALID 0U
@@ -644,10 +670,14 @@ static inline zb_bufid_t zb_buf_get_out(void)
         return ZB_BUF_INVALID;
     return ++zb_test_state.next_out_buf;
 }
-static inline zb_bufid_t zb_buf_get_out_delayed(zb_callback_t cb)
+static inline zb_ret_t zb_buf_get_out_delayed(zb_callback_t cb)
 {
+    const auto buf = zb_buf_get_out();
+    if (buf == ZB_BUF_INVALID)
+        return RET_NO_MEMORY;
+
     zb_test_state.delayed_callback = cb;
-    return zb_buf_get_out();
+    return RET_OK;
 }
 static inline zb_ret_t zb_buf_get_out_delayed_ext(zb_callback2_t cb, zb_uint16_t arg, zb_uint_t max_size)
 {
@@ -656,7 +686,31 @@ static inline zb_ret_t zb_buf_get_out_delayed_ext(zb_callback2_t cb, zb_uint16_t
     zb_test_state.delayed_callback_ext_max_size = max_size;
     return RET_OK;
 }
-static inline void zb_buf_reuse(zb_bufid_t buf) { (void)buf; }
+static inline void *zb_buf_reuse(zb_bufid_t buf)
+{
+    if (buf != zb_test_state.buffer_id || !zb_test_state.buffer_allocation_begin)
+        return 0;
+    zb_test_state.buffer_len = 0;
+    zb_test_state.buffer_data_offset = 0;
+    zb_test_state.buffer_begin = zb_test_state.buffer_allocation_begin;
+    return zb_test_state.buffer_begin;
+}
+static inline void *zb_buf_initial_alloc(zb_bufid_t buf, zb_uint_t size)
+{
+    if (buf != zb_test_state.buffer_id || !zb_test_state.buffer_allocation_begin ||
+        size > zb_test_state.buffer_capacity)
+        return 0;
+
+    /* The fixtures are aligned to at least ZB_BUF_ALLOC_ALIGN.  Model the
+     * centered data area and its metadata; the separate tail fixture remains
+     * available to the binding request/response stubs. */
+    zb_uint_t offset = (zb_test_state.buffer_capacity - size) / 2;
+    offset &= ~(ZB_BUF_ALLOC_ALIGN - 1);
+    zb_test_state.buffer_len = size;
+    zb_test_state.buffer_data_offset = offset;
+    zb_test_state.buffer_begin = (uint8_t *)zb_test_state.buffer_allocation_begin + offset;
+    return zb_test_state.buffer_begin;
+}
 static inline zb_ret_t zb_buf_get_status(zb_bufid_t buf) { (void)buf; return RET_OK; }
 
 static inline void zb_test_process_command_finish(zb_bufid_t buf, zb_zcl_parsed_hdr_t *info, zb_uint8_t status)

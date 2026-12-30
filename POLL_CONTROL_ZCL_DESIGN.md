@@ -296,8 +296,35 @@ review:
 
 - **PC-09 persistence:** dataset ownership, retry after failures, and save
   failure reporting are incomplete.
-- **PC-10 resource failures:** some allocation and ordinary next-Check-in
-  alarm scheduling results are not handled robustly.
+- **PC-10 resource failures:** delayed output-buffer allocation and ordinary
+  next-Check-in alarm scheduling failures are reported through `global_error()`
+  without automatic recovery. The incoming Check-in Response/Fast Poll Stop
+  bind-check path now copies the payload/header, reuses and repacks the existing
+  buffer, and has a compile-time capacity assertion for the inspected
+  single-default ZBOSS mult-buffer layout. It does not allocate another buffer.
+  The repack result is still unchecked before `memcpy`, and the inspected ZBOSS
+  failure paths call `zb_verify()`; explicit runtime failure handling and the
+  later Default Response/APS send path remain open.
+
+  There is no non-mutating public query for current free data/tail capacity in
+  the inspected ZBOSS API. The new assertion instead checks the single-buffer
+  payload array, `sizeof(((zb_mult_buf_t *)0)->buf)`, using a conservative bound:
+  aligned header/payload data plus two aligned request/response tail margins.
+  This assumes matching ZBOSS headers/library and the inspected mult-buffer
+  configuration; it is not a runtime free-space query or proof for every buffer.
+  Static ARM header/object inspection measured a 152-byte data array, a 12-byte
+  header, 4-byte allocation alignment, a 28-byte parsed header, an 8-byte bind
+  request, a 6-byte bind response, and a 3-byte Check-in Response payload. The
+  resulting conservative bounds are 64 bytes for Check-in Response and 60 bytes
+  for Fast Poll Stop; the host-stub equivalents are 76 and 72 bytes. The earlier
+  exact post-repack minima were 40 bytes for reuse and 44 bytes for centered
+  `zb_buf_initial_alloc()` with one 8-byte ARM bind tail (48 and 60 with the host
+  request tail), or 48 and 60 if request and response tails coexist on ARM.
+  These are not whole incoming-ZCL minimums. `zb_buf_get_max_size()` remains the
+  runtime total-capacity query, not a remaining-free-space query. Host stubs now
+  model the buffer metadata and centered repack, and a compile-fail regression
+  verifies that an undersized buffer produces the intended assertion. PC-10
+  remains open for runtime failure handling and on-target validation.
 - **PC-11 initialization:** handler initialization remains lazy, leaving a
   window in which callbacks or validators can observe a null global handler.
 - **Additional review notes:** optional attributes are detected using object
@@ -312,7 +339,13 @@ open issues into approved ZCL deviations.
 ## 9. Verification limits
 
 The host regression cases cover the selected response-window, stop-policy,
-status-mapping, persistence-hook, and lifecycle behavior. They use ZBOSS
-stubs and do not establish real APS binding-table fan-out, NVRAM dataset
+status-mapping, persistence-hook, lifecycle, and bind-check repack behavior,
+including a negative compile-time buffer-capacity case. They use ZBOSS stubs
+and do not establish real APS binding-table fan-out, NVRAM dataset
 compatibility, PIM scheduler behavior, on-wire Default Response statuses, or
-hardware timing. No on-device validation is implied by this document.
+hardware timing. The buffer review is static source/linked-object inspection
+plus host-stub testing. The compile-time assertion assumes matching ZBOSS
+headers/library and the inspected single-default mult-buffer configuration; it
+does not establish actual target buffer capacity, all tail-layout
+configurations, runtime ZBOSS assertion behavior, or on-device incoming-ZCL
+handling. No on-device validation is implied by this document.

@@ -1,0 +1,7 @@
+action = "compile_fail"
+toolchain = "host"
+flags = ["-std=c++26", "-freflection", "-Wall", "-Wextra", "-DZB_IO_BUF_SIZE=32U"]
+include_dirs = ["../support_poll_control_stubs"]
+sources = ["test.cpp", "../../../src/zcl/zbm_zcl_poll_ctrl_impl.cpp"]
+error_pattern = "Insufficient ZBOSS buffer for Poll Control bind check"
+timeout = 120
