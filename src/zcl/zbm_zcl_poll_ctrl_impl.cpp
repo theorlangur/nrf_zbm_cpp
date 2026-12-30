@@ -67,7 +67,7 @@ namespace zbm
                     poll_ctrl_auto_t *pFull = static_cast<poll_ctrl_auto_t *>(&g_pHandler->cluster);
                     if (v < pFull->check_in_interval_min)
                         return RET_ERROR;
-                    if (v < g_pHandler->cluster.long_poll_interval)
+                    if ((g_pHandler->cluster.long_poll_interval != kLongPollUndefined) && v < g_pHandler->cluster.long_poll_interval)
                         return RET_ERROR;
                 }
                 return RET_OK;
@@ -77,6 +77,9 @@ namespace zbm
             {
                 uint32_t v;
                 memcpy(&v, value, sizeof(v));
+
+                if (v == kLongPollUndefined)
+                    return RET_OK;
 
                 if (v < ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MIN_VALUE || v > ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MAX_VALUE)
                     return RET_ERROR;
@@ -88,7 +91,7 @@ namespace zbm
                         return RET_ERROR;
                 }
 
-                if (v > g_pHandler->cluster.check_in_interval)
+                if (g_pHandler->cluster.check_in_interval && v > g_pHandler->cluster.check_in_interval)
                     return RET_ERROR;
                 if (v < g_pHandler->cluster.short_poll_interval)
                     return RET_ERROR;

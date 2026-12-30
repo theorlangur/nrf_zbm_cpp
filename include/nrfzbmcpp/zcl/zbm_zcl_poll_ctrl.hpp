@@ -124,6 +124,8 @@ namespace zbm
             zb_time_t start_awake_time = 30 * 1000;//30s to configure/communicate
         };
 
+        inline static constexpr uint32_t kLongPollUndefined = 0xffffffff;
+
         template<poll_ctrl_cfg_t cfg, class EpCtxT>
         void configure_poll_control(EpCtxT &ep_ctx)
         {
@@ -141,7 +143,7 @@ namespace zbm
                     //we start with 2-sec long poll for the first 30 seconds
                     zb_zdo_pim_set_long_poll_interval(cfg.long_poll_at_start);
                     g_EnterLowPowerLongPollMode.Setup([&c]{
-                            if (c.long_poll_interval != 0xffffffff)
+                            if (c.long_poll_interval != kLongPollUndefined)
                             {
                                 //printk("on_zigbee_start: long poll set to power save %d ms\r\n", (poll_ctrl_cluster.long_poll_interval * 1000 / 4));
                                 zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
@@ -149,7 +151,7 @@ namespace zbm
                         }, cfg.start_awake_time);
                 }else
                 {
-                    if (c.long_poll_interval != 0xffffffff)
+                    if (c.long_poll_interval != kLongPollUndefined)
                     {
                         //printk("on_zigbee_start: long poll set to power save %d ms\r\n", (poll_ctrl_cluster.long_poll_interval * 1000 / 4));
                         zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
