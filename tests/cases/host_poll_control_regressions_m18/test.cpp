@@ -336,23 +336,27 @@ namespace
         CHECK(zb_test_state.assertion_failures == 0);
     }
 
-    void test_failed_send_with_no_check_in()
+    void test_zero_interval_start_has_no_send()
     {
         fixture f;
         f.cluster.check_in_interval = ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE;
         f.prepare_buffer();
         zb_test_state.send_result = RET_ERROR;
         f.handler.start();
-        f.complete_delayed(1);
 
+        CHECK(zb_test_state.delayed_callback == nullptr);
         CHECK(zb_test_state.send_status_callback == nullptr);
+        CHECK(f.handler.in_flight_check_in == 0);
         CHECK(f.handler.in_flight_check_in_sent == 0);
-        CHECK(zb_test_state.free_count == 1);
+        CHECK(zb_test_state.free_count == 0);
         CHECK(zb_test_state.schedule_alarm_calls == 0);
         CHECK(zb_test_state.start_fast_poll_calls == 0);
         CHECK(zb_test_state.set_fast_poll_timeout_calls == 0);
         CHECK(zb_test_state.zigbee_cancel_calls == 0);
         CHECK(zb_test_state.assertion_failures == 0);
+
+        f.handler.stop();
+        f.check_drained();
     }
 
     void test_failed_send_with_check_in()
@@ -376,6 +380,78 @@ namespace
         CHECK(zb_test_state.assertion_failures == 0);
 
         f.handler.stop();
+        f.check_drained();
+    }
+
+    void test_zero_interval_start_is_disabled()
+    {
+        fixture f;
+        f.cluster.check_in_interval = ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE;
+        f.prepare_buffer();
+        f.handler.start();
+
+        CHECK(f.handler.in_flight_check_in == 0);
+        CHECK(zb_test_state.delayed_callback == nullptr);
+        CHECK(zb_test_state.binding_request_calls == 0);
+        CHECK(zb_test_state.schedule_alarm_calls == 0);
+        CHECK(zb_test_state.start_fast_poll_calls == 0);
+
+        f.handler.stop();
+        if (zb_test_state.delayed_callback)
+            f.complete_delayed(ZB_BUF_INVALID);
+        f.check_drained();
+    }
+
+    void test_interval_change_delays_first_check_in()
+    {
+        fixture f;
+        f.cluster.check_in_interval = 100;
+        f.prepare_buffer();
+        f.handler.hook_check_in_interval(1, 10);
+
+        CHECK(f.handler.active);
+        CHECK(f.handler.in_flight_check_in == 0);
+        CHECK(zb_test_state.delayed_callback == nullptr);
+        CHECK(zb_test_state.binding_request_calls == 0);
+        CHECK(zb_test_state.schedule_alarm_calls == 1);
+        CHECK(zb_test_state.last_scheduled_timeout_bi == ZB_MILLISECONDS_TO_BEACON_INTERVAL(2500U));
+
+        zb_test_advance_time(3000);
+        zb_test_fire_due_alarms();
+        CHECK(f.handler.in_flight_check_in == 1);
+        CHECK(zb_test_state.delayed_callback != nullptr);
+
+        f.handler.stop();
+        if (zb_test_state.delayed_callback)
+            f.complete_delayed(ZB_BUF_INVALID);
+        f.check_drained();
+    }
+
+    void test_delayed_restart_survives_in_flight_drain()
+    {
+        fixture f;
+        f.cluster.check_in_interval = 10;
+        f.prepare_buffer();
+        zb_test_state.defer_binding_response = ZB_TRUE;
+        f.handler.start();
+        f.complete_delayed(1);
+        CHECK(f.handler.in_flight_bind_check == 1);
+
+        f.handler.hook_check_in_interval(1, 20);
+        CHECK(f.handler.pending_start);
+        CHECK(f.handler.pending_start_delayed);
+        f.complete_binding(ZB_TRUE);
+
+        CHECK(f.handler.active);
+        CHECK(!f.handler.pending_start);
+        CHECK(f.handler.in_flight_check_in == 0);
+        CHECK(zb_test_state.delayed_callback == nullptr);
+        CHECK(zb_test_state.schedule_alarm_calls == 1);
+        CHECK(zb_test_state.last_scheduled_timeout_bi == ZB_MILLISECONDS_TO_BEACON_INTERVAL(5000U));
+
+        f.handler.stop();
+        if (zb_test_state.delayed_callback)
+            f.complete_delayed(ZB_BUF_INVALID);
         f.check_drained();
     }
 
@@ -515,8 +591,11 @@ int main()
     test_related_interval_validators();
     test_command_validation();
     test_send_completion();
-    test_failed_send_with_no_check_in();
+    test_zero_interval_start_has_no_send();
     test_failed_send_with_check_in();
+    test_zero_interval_start_is_disabled();
+    test_interval_change_delays_first_check_in();
+    test_delayed_restart_survives_in_flight_drain();
     test_delayed_buffer_final_stop();
     test_delayed_buffer_pending_restart();
     test_failed_allocation_retry_and_stale_completion();

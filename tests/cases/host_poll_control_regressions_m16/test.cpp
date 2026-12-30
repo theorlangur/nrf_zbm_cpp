@@ -76,6 +76,8 @@ int main()
     CHECK(cluster.check_in_interval == ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE);
     CHECK(zb_test_state.nvram_write_calls == 1);
 
+    // Re-enable a nonzero interval for the persistence retry path.
+    cluster.check_in_interval = 100;
     zb_test_state.nvram_write_result = RET_OK;
     run_validated_check_in();
     CHECK(zb_test_state.nvram_write_calls == 2);
