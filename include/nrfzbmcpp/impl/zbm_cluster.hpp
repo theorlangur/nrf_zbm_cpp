@@ -60,8 +60,27 @@ namespace zbm
     template<uint16_t clusterId, role_t role, size_t N>
     constinit static inline reserved_array_additional_cluster_handlers_t<clusterId, role, N> g_AdditionalClusterHandlers;
 
-    using global_error_handler_t = void(*)(zb_ret_t r);
-    constinit inline global_error_handler_t g_GlobalErrorHandler = nullptr;
+    struct error{
+        using global_error_handler_t = void(*)(zb_ret_t r);
+        using global_error_handler_ext_t = void(*)(zb_ret_t r, std::optional<uint8_t> ep, std::optional<uint16_t> cluster_id, std::optional<uint16_t> attribute_id);
+
+        void set_global_error_handler(global_error_handler_t h) { g_GlobalErrorHandler = h; }
+        void set_global_error_handler(global_error_handler_ext_t h) { g_GlobalErrorHandlerExt = h; }
+
+    private:
+        constinit inline static global_error_handler_t g_GlobalErrorHandler = nullptr;
+        constinit inline static global_error_handler_ext_t g_GlobalErrorHandlerExt = nullptr;
+
+        friend void global_error(zb_ret_t r, std::optional<uint8_t> ep, std::optional<uint16_t> cluster_id, std::optional<uint16_t> attribute_id);
+    };
+
+    inline void global_error(zb_ret_t r, std::optional<uint8_t> ep={}, std::optional<uint16_t> cluster_id={}, std::optional<uint16_t> attribute_id={})
+    {
+        if (error::g_GlobalErrorHandlerExt)
+            error::g_GlobalErrorHandlerExt(r, ep, cluster_id, attribute_id);
+        else if (error::g_GlobalErrorHandler)
+            error::g_GlobalErrorHandler(r);
+    }
 
 
     template<size_t N_cmd_in, size_t N_cmd_out, bool materialize>
@@ -643,16 +662,13 @@ namespace zbm
                         pSlot->cmd_handler = cmd_handler;
                         pSlot->write_hook = write_hook;
                     }
-                    else if (g_GlobalErrorHandler)
+                    else
                     {
-                        g_GlobalErrorHandler(RET_NO_MEMORY);
+                        global_error(RET_NO_MEMORY);
                     }
                 }else
                 {
-                    if (g_GlobalErrorHandler)
-                    {
-                        g_GlobalErrorHandler(RET_NO_MEMORY);
-                    }
+                    global_error(RET_NO_MEMORY);
                 }
             }
         }
