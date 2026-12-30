@@ -588,6 +588,7 @@ namespace zbm
 
             cmd_handling_result_t handler::on_fast_poll_stop_cb()
             {
+                bool was_fast_polling =  zb_zdo_pim_in_fast_poll();
                 if (is_wait_for_fast_poll_timer_running())
                 {
                     ZB_SCHEDULE_APP_ALARM_CANCEL(callback_to<&handler::on_wait_until_the_end_of_fast_poll>, ep);
@@ -601,7 +602,7 @@ namespace zbm
                     stop_fast_poll();
                 }
 
-                if (zb_zdo_pim_in_fast_poll())
+                if (!was_fast_polling || zb_zdo_pim_in_fast_poll())
                     return {.status = RET_ERROR};
                 else
                     return {};
