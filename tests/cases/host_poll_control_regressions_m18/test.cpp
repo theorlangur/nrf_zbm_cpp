@@ -203,8 +203,10 @@ namespace
         CHECK(validate_check_in(20) == RET_OK);
         CHECK(validate_check_in(ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE) == RET_OK);
 
+        // Zero means that the library does not impose an additional maximum.
         f.cluster.fast_poll_timeout_max = ZB_ZCL_POLL_CONTROL_FAST_POLL_MAX_TIMEOUT_DEFAULT_VALUE;
         CHECK(validate_fast_poll(40) == RET_OK);
+        CHECK(validate_fast_poll(0) == RET_ERROR);
         f.cluster.fast_poll_timeout_max = 20;
         CHECK(validate_fast_poll(20) == RET_OK);
         CHECK(validate_fast_poll(21) == RET_ERROR);
@@ -235,7 +237,8 @@ namespace
         CHECK(validate_long_poll(10) == RET_OK);
 
         f.cluster.check_in_interval = ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE;
-        CHECK(validate_long_poll(4) == RET_ERROR);
+        f.cluster.short_poll_interval = 2;
+        CHECK(validate_long_poll(4) == RET_OK);
 
         f.cluster.check_in_interval = 100;
         f.cluster.long_poll_interval = 20;
@@ -249,6 +252,21 @@ namespace
         CHECK(validate_short_poll(1) == RET_ERROR);
         f.cluster.long_poll_interval = 0xffff;
         CHECK(validate_short_poll(0xffff) == RET_OK);
+
+        // Zero Check-in Interval disables the Check-in/Long Poll upper-bound
+        // comparison, while the Short Poll lower bound still applies.
+        f.cluster.check_in_interval = ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE;
+        f.cluster.long_poll_interval = 20;
+        f.cluster.short_poll_interval = 2;
+        f.cluster.long_poll_interval_min = 0;
+        CHECK(validate_long_poll(3) == RET_ERROR);
+
+        // The reserved Long Poll value means unknown and must not impose a
+        // Check-in Interval lower bound.
+        f.cluster.check_in_interval = 100;
+        f.cluster.long_poll_interval = zbm::zcl::kLongPollUndefined;
+        CHECK(validate_long_poll(zbm::zcl::kLongPollUndefined) == RET_OK);
+        CHECK(validate_check_in(20) == RET_OK);
     }
 
     void test_command_validation()

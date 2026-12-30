@@ -269,14 +269,20 @@ The following choices are intended to remain aligned with ZCL revision 3:
   ZCL document.
 - The ordinary relational validation uses the inclusive relationship
   `Check-inInterval >= LongPollInterval >= ShortPollInterval`; equality is
-  allowed.
+  allowed. When Check-in Interval is zero, that upper-bound comparison is
+  skipped; when Long Poll Interval is the reserved `0xffffffff` value, it is
+  treated as unknown and does not impose a Check-in lower bound.
+- `FastPollTimeoutMax == 0` intentionally means **no additional maximum** in
+  this library. A nonzero maximum is enforced as an upper bound. This differs
+  from ZBOSS's literal zero comparison, but is retained because it does not
+  directly contradict ZCL; it is not a claim of ZBOSS parity.
 - Attribute and command intervals remain in quarterseconds. PIM APIs that
   take milliseconds are converted at that boundary.
 - Where ZBOSS and the ZCL text differ, the ZCL text is the reference. Known
   ZBOSS raw getter/write-hook quirks are not copied merely for parity.
 
-These are interpretation choices, not permission to ignore the open
-validation issues in PC-07.
+The PC-07 validation behaviors above are intentional and covered by the M-18
+regressions. Remaining open issues are listed separately below.
 
 ## 8. Known open issues — not deliberate deviations
 
@@ -284,10 +290,6 @@ The following are known defects, ambiguities, or robustness gaps. They must
 not be inferred to be intentional merely because they appear in this design
 review:
 
-- **PC-07 validation:** Check-in Interval zero is not exempted from Long Poll
-  validation; the reserved Long Poll value `0xffffffff` is only partially
-  handled; and `FastPollTimeoutMax == 0` has an unresolved interpretation
-  compared with ZBOSS.
 - **PC-08 startup/PIM setup:** callback assignment ordering, incomplete PIM
   initialization, startup interval differences, and 32-bit restoration
   arithmetic can disagree with the attributes or overflow.
