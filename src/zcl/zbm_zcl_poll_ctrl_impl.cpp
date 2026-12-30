@@ -343,7 +343,7 @@ namespace zbm
                         call_handler_method<on_failure, std::meta::type_of(on_failure)>(*g_pHandler, raw_data);
 
                     //finish command with 'failed'
-                    ZB_ZCL_PROCESS_COMMAND_FINISH(param, cmd_info, ZB_ZCL_STATUS_ACTION_DENIED);
+                    ZB_ZCL_PROCESS_COMMAND_FINISH(param, cmd_info, ZB_ZCL_STATUS_FAIL);
                 }else
                 {
                     auto [status, processed] = call_handler_method<method, std::meta::type_of(method)>(*g_pHandler, raw_data);

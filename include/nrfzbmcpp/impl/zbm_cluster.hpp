@@ -385,7 +385,7 @@ namespace zbm
             case RET_INVALID_PARAMETER_4: 
             //case RET_INVALID_PARAMETER_5: //weird, this one doesn't exist
             case RET_INVALID_PARAMETER_6: 
-                      return ZB_ZCL_STATUS_INVALID_FIELD;
+                      return ZB_ZCL_STATUS_INVALID_VALUE;
             default:
                 return ZB_ZCL_STATUS_FAIL;
         }
