@@ -172,6 +172,8 @@ Custom (manufacturer-specific) examples live in `zbm::misc_zc`
   compile-time pipeline and runtime dispatch overview.
 - [PERSISTENCE.md](PERSISTENCE.md) — NVRAM persistence layer: annotations,
   dataset image format, save policies and implementation details.
+- [POLL_CONTROL_ZCL_DESIGN.md](POLL_CONTROL_ZCL_DESIGN.md) — intentional Poll
+  Control deviations from ZCL and library design policies.
 - [tests/README.md](tests/README.md) — local host and cross-compile test harness,
   including symbol and linker-map checks (no device required).
 
