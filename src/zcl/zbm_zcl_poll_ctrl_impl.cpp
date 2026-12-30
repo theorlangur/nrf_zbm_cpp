@@ -453,11 +453,11 @@ namespace zbm
                     //not sure why ref implementation was switching to 'turbo poll'
                     //zb_zdo_pim_start_turbo_poll_packets(0);
                     auto no_response_interval = kCheckInNoResponseInterval;
-                    if (cluster.check_in_interval && (kCheckInNoResponseIntervalMS > cluster.check_in_interval))
+                    if (cluster.check_in_interval && (kCheckInNoResponseInterval > ZB_QUARTERECONDS_TO_BEACON_INTERVAL(cluster.check_in_interval)))
                         no_response_interval = ZB_QUARTERECONDS_TO_BEACON_INTERVAL(cluster.check_in_interval);
                     const auto alarm_ret = ZB_SCHEDULE_APP_ALARM(callback_to<&handler::on_no_response>, ep, no_response_interval);
                     if (alarm_ret == RET_OK)
-                        start_fast_poll(kCheckInNoResponseIntervalMS, false);
+                        start_fast_poll(ZB_TIME_BEACON_INTERVAL_TO_MSEC(no_response_interval), false);
                     else
                         finish_response_window();
                 }
