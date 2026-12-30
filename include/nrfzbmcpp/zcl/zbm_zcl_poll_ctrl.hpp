@@ -131,9 +131,8 @@ namespace zbm
         {
             const auto &c = ep_ctx.template cluster<poll_ctrl_basic_auto_t>();
             auto &h = ep_ctx.template handler<poll_ctrl_basic_auto_t>();
-            h.start();
-            //we skip the callback at start
             h.callback_on_check_in = cfg.callback_on_check_in;
+            h.start(true);//starting delayed
 
             if constexpr (cfg.sleepy_end_device)
             {
@@ -145,7 +144,6 @@ namespace zbm
                     g_EnterLowPowerLongPollMode.Setup([&c]{
                             if (c.long_poll_interval != kLongPollUndefined)
                             {
-                                //printk("on_zigbee_start: long poll set to power save %d ms\r\n", (poll_ctrl_cluster.long_poll_interval * 1000 / 4));
                                 zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
                             }
                         }, cfg.start_awake_time);
@@ -153,16 +151,17 @@ namespace zbm
                 {
                     if (c.long_poll_interval != kLongPollUndefined)
                     {
-                        //printk("on_zigbee_start: long poll set to power save %d ms\r\n", (poll_ctrl_cluster.long_poll_interval * 1000 / 4));
                         zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
                     }
                 }
             }
             else
             {
-                //printk("on_zigbee_start: long poll set to non-power save\r\n");
-                zb_zdo_pim_set_long_poll_interval(cfg.long_poll_at_start);
+                zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
             }
+
+            zb_zdo_pim_set_fast_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.short_poll_interval));
+            zb_zdo_pim_set_fast_poll_timeout(ZB_QUARTERECONDS_TO_MSEC(c.fast_poll_timeout));
         }
     }
 }
