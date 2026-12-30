@@ -7,6 +7,12 @@ namespace zbm
     {
         namespace poll_ctrl_impl{
 
+            consteval size_t get_param_total_size(std::meta::info m)
+            {
+                auto params = std::meta::parameters_of(std::meta::type_of(m));
+                return std::ranges::fold_left(params, 0, [](size_t s, std::meta::info param){return s + std::meta::size_of(param);});
+            }
+
             zb_time_t kCheckInNoResponseIntervalMS = 7680;
             zb_time_t kCheckInNoResponseInterval = ZB_MILLISECONDS_TO_BEACON_INTERVAL(kCheckInNoResponseIntervalMS);
             constinit static handler *g_pHandler = nullptr;
@@ -375,10 +381,39 @@ namespace zbm
             template<std::meta::info method, std::meta::info on_failure>
             void handler::check_bind_for_cmd_handler(uint8_t param)
             {
+                constexpr auto params = std::define_static_array(std::meta::parameters_of(std::meta::type_of(method)));
+                static_assert((params | std::ranges::views::filter([](auto p){ return is_variable_length_type(type_refl_to_type_id(p)); })).empty(), "Only fixed-sized parameters are allowed");
+                constexpr auto header_size = sizeof(zb_zcl_parsed_hdr_t);
+                constexpr auto param_size = get_param_total_size(method);
+                constexpr auto needed_tail_space = sizeof(zb_aps_check_binding_req_t);
+
+                constexpr auto data_size = header_size + param_size;
+                constexpr auto aligned_data_size =
+                    (data_size + ZB_BUF_ALLOC_ALIGN - 1) / ZB_BUF_ALLOC_ALIGN * ZB_BUF_ALLOC_ALIGN;
+                constexpr auto aligned_request_tail_size =
+                    (needed_tail_space + ZB_BUF_ALLOC_ALIGN - 1) / ZB_BUF_ALLOC_ALIGN * ZB_BUF_ALLOC_ALIGN;
+                constexpr auto aligned_response_tail_size =
+                    (sizeof(zb_aps_check_binding_resp_t) + ZB_BUF_ALLOC_ALIGN - 1) /
+                    ZB_BUF_ALLOC_ALIGN * ZB_BUF_ALLOC_ALIGN;
+                constexpr auto tail_size = aligned_request_tail_size + aligned_response_tail_size;
+
+                // This is the single-default-buffer mult-buffer payload array;
+                // zb_buf_hdr_t precedes it and is not part of that capacity.
+                // The bound conservatively covers centered data and separate
+                // aligned request/response tail slots in the inspected layout.
+                static_assert(aligned_data_size + 2 * tail_size <= sizeof(((zb_mult_buf_t *)0)->buf),
+                              "Insufficient ZBOSS buffer for Poll Control bind check");
+
                 zb_zcl_parsed_hdr_t cmd_info;
+                uint8_t args[param_size];
                 std::memcpy(&cmd_info, ZB_BUF_GET_PARAM(param, zb_zcl_parsed_hdr_t), sizeof(zb_zcl_parsed_hdr_t));
-                uint8_t *pRaw = (uint8_t *)zb_buf_alloc_left(param, sizeof(zb_zcl_parsed_hdr_t));
-                std::memcpy(pRaw, &cmd_info, sizeof(zb_zcl_parsed_hdr_t));//saving zb_zcl_parsed_hdr_t right before expected parameter data
+                uint8_t *pRaw = (uint8_t *)zb_buf_begin(param);
+                std::memcpy(args, pRaw, param_size);
+                zb_buf_reuse(param);
+                pRaw = (uint8_t*)zb_buf_initial_alloc(param, param_size + sizeof(zb_zcl_parsed_hdr_t));
+                std::memcpy(pRaw, &cmd_info, sizeof(cmd_info));
+                std::memcpy(pRaw + sizeof(cmd_info), args, sizeof(args));
+
                 //re-using param for bind-check
                 check_bind<&handler::on_cmd_handler_validated<method, on_failure>>(param);
             }
