@@ -30,6 +30,7 @@ namespace zbm
                 struct{
                     uint8_t active                        : 1 = false;
                     uint8_t pending_start                 : 1 = false;
+                    uint8_t pending_start_delayed         : 1 = false;
                     uint8_t at_least_one_response_received: 1 = false;
                     uint8_t active_response_window        : 1 = false;
                     uint8_t pending_check_in              : 1 = false;
@@ -45,7 +46,7 @@ namespace zbm
 
                 void init(uint8_t ep);
 
-                void start();
+                void start(bool delayed = false);
                 void stop();
 
                 static void hook_check_in_interval(uint8_t ep, uint32_t new_val);

@@ -33,16 +33,12 @@ namespace zbm
 
             void handler::hook_check_in_interval(uint8_t ep, uint32_t new_val)
             {
-                zb_time_t new_interval;
-                new_interval = ZB_QUARTERECONDS_TO_BEACON_INTERVAL(new_val);
                 g_pHandler->stop();
 
                 g_pHandler->cluster.check_in_interval = new_val;
                 if (new_val != ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE)
-                {
-                    /* re-use buffer specified by canceled_param */
-                    g_pHandler->start();
-                }
+                    g_pHandler->start(true);
+
                 auto ret = zb_nvram_write_dataset(ZB_NVRAM_HA_POLL_CONTROL_DATA);
                 g_pHandler->dataset_dirty = ret != RET_OK;
             }
@@ -168,7 +164,7 @@ namespace zbm
                 if ((get_in_flight_operations() == 0) && pending_start)
                 {
                     pending_start = false;
-                    start();
+                    start(pending_start_delayed);
                 }
             }
 
@@ -210,11 +206,12 @@ namespace zbm
                 ep = _ep;
             }
 
-            void handler::start()
+            void handler::start(bool delayed)
             {
                 if (active)
                     return;
 
+                pending_start_delayed = delayed;
                 if (get_in_flight_operations())
                 {
                     //operations from previous 'start-stop' cycle didn't finish
@@ -223,13 +220,20 @@ namespace zbm
                     return;
                 }
                 active = true;
-                send_check_in(0);
+                if (pending_start_delayed)
+                {
+                    pending_start_delayed = false;
+                    schedule_next_check_in(active);
+                }
+                else if (cluster.check_in_interval)
+                    send_check_in(0);
             }
 
             void handler::stop()
             {
                 active = false;
                 pending_start = false;
+                pending_start_delayed = false;
                 uint8_t no_resp_param = 0; //ep ID actually, not a buffer ID
                 uint8_t check_in_param = 0;
                 active_response_window = false;
