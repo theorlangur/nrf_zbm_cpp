@@ -50,8 +50,7 @@ namespace zbm
                 if (ret != RET_OK)
                 {
                     //above our pay-grade
-                    if (zbm::g_GlobalErrorHandler)
-                        zbm::g_GlobalErrorHandler(ret);
+                    global_error(ret, ep, kZB_ZCL_CLUSTER_ID_POLL_CTRL, ZB_ZCL_ATTR_POLL_CONTROL_FAST_POLL_TIMEOUT_ID);
                     ZB_ASSERT(false);
                 }
             }
@@ -279,8 +278,13 @@ namespace zbm
                         //this means allocating out buffer has failed
                     }
                     if (!was_active) return;
-                    start_operation(in_flight_type_t::check_in);
-                    zb_buf_get_out_delayed(callback_to<&handler::send_check_in>);
+                    auto ret = zb_buf_get_out_delayed(callback_to<&handler::send_check_in>);
+                    if (ret == RET_OK)
+                        start_operation(in_flight_type_t::check_in);
+                    else
+                    {
+                        global_error(ret, ep, kZB_ZCL_CLUSTER_ID_POLL_CTRL, ZB_ZCL_ATTR_POLL_CONTROL_CHECKIN_INTERVAL_ID);
+                    }
                     return;
                 }
                 end_operation(in_flight_type_t::check_in);
@@ -333,7 +337,11 @@ namespace zbm
                 if (active_state && cluster.check_in_interval)
                 {
                     //schedule next check-in either way
-                    ZB_SCHEDULE_APP_ALARM(callback_to<&handler::send_check_in>, 0, ZB_QUARTERECONDS_TO_BEACON_INTERVAL(cluster.check_in_interval));
+                    auto ret = ZB_SCHEDULE_APP_ALARM(callback_to<&handler::send_check_in>, 0, ZB_QUARTERECONDS_TO_BEACON_INTERVAL(cluster.check_in_interval));
+                    if (ret != RET_OK)
+                    {
+                        global_error(ret, ep, kZB_ZCL_CLUSTER_ID_POLL_CTRL, ZB_ZCL_ATTR_POLL_CONTROL_CHECKIN_INTERVAL_ID);
+                    }
                 }
             }
 
