@@ -125,9 +125,8 @@ a full ZCL multi-client state machine.
 
 `callback_on_check_in` is an optional notification invoked when an outgoing
 Check-in is actually accepted for sending, not a callback that must run at
-`handler::start()`. The helper's assignment ordering and other startup issues
-are tracked separately as open PC-08 items; they are not endorsed as ZCL
-behavior by this document.
+`handler::start()`. The helper assigns the callback before its delayed start,
+so the earlier assignment-ordering window is not present.
 
 ## 3. Response-window and multi-client policy
 
@@ -250,10 +249,15 @@ Interval when it is not the reserved unknown value. This is an
 application/power-management configuration policy, not a claim that the PIM
 interval and the ZCL attribute are always identical during startup.
 
-The normal quartersecond-to-millisecond conversions at the ZCL/PIM boundary
-are deliberate unit handling, not deviations. The startup implementation
-still has the PC-08 discrepancies listed below; they are not approved by
-this document.
+For non-sleepy devices, and for sleepy devices with `start_awake_time == 0`,
+the helper uses the cluster's Long Poll Interval directly unless it is the
+reserved unknown value. The normal quartersecond-to-millisecond conversions
+at the ZCL/PIM boundary are deliberate unit handling, not deviations.
+
+The helper also initializes Fast Poll Interval from `short_poll_interval` and
+Fast Poll Timeout from `fast_poll_timeout` using the same conversion. All three
+PIM settings are initialized at startup; the sleepy temporary Long Poll
+interval is the intentional exception during the awake period.
 
 ## 7. ZCL declaration and interpretation choices
 
@@ -290,9 +294,6 @@ The following are known defects, ambiguities, or robustness gaps. They must
 not be inferred to be intentional merely because they appear in this design
 review:
 
-- **PC-08 startup/PIM setup:** callback assignment ordering, incomplete PIM
-  initialization, startup interval differences, and 32-bit restoration
-  arithmetic can disagree with the attributes or overflow.
 - **PC-09 persistence:** dataset ownership, retry after failures, and save
   failure reporting are incomplete.
 - **PC-10 resource failures:** some allocation and ordinary next-Check-in

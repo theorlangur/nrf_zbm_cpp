@@ -52,9 +52,15 @@ int main()
     auto &handler = ep.handler<zbm::zcl::poll_ctrl_auto_t>();
     CHECK(handler.ep == 1);
     CHECK(handler.callback_on_check_in == m15_callback);
-    CHECK(zb_test_state.next_out_buf == 1);
+    // Startup is delayed; the non-sleepy path uses the cluster Long Poll value.
+    CHECK(zb_test_state.next_out_buf == 0);
+    CHECK(zb_test_state.schedule_alarm_calls == 1);
     CHECK(zb_test_state.set_long_poll_interval_calls == 1);
-    CHECK(zb_test_state.long_poll_interval_ms == 2000);
+    CHECK(zb_test_state.long_poll_interval_ms == 5000);
+    CHECK(zb_test_state.set_fast_poll_interval_calls == 1);
+    CHECK(zb_test_state.fast_poll_interval_ms == 500);
+    CHECK(zb_test_state.set_fast_poll_timeout_calls == 1);
+    CHECK(zb_test_state.fast_poll_timeout_ms == 10000);
     CHECK(zb_test_state.assertion_failures == 0);
 
     return failures == 0 ? 0 : 1;
