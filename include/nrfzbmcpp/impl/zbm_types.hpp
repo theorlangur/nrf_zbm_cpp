@@ -153,6 +153,33 @@ namespace zbm
         return type_t::Invalid;
     }
 
+    consteval type_t type_refl_to_type_id(std::meta::info type_ref)
+    {
+        auto no_const_ref = std::meta::dealias(std::meta::remove_cvref(type_ref));
+        auto type_to_type_id_inst = std::meta::substitute(^^type_to_type_id, {no_const_ref});
+        auto get_type = std::meta::extract<type_t(*)()>(type_to_type_id_inst);
+        return get_type();
+    }
+
+    consteval bool is_variable_length_type(type_t t)
+    {
+        switch (t)
+        {
+            case type_t::OctetStr:
+            case type_t::CharStr:
+            case type_t::LongOctetStr:
+            case type_t::LongCharStr:
+            case type_t::Array:
+            case type_t::Struct:
+            case type_t::Set:
+            case type_t::Bag:
+            case type_t::Custom32Array:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     struct cmd_raw_t
     {
         zb_zcl_parsed_hdr_t *cmd_info;
