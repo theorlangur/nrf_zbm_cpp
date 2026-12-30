@@ -25,7 +25,7 @@ int main()
 
     for (const auto status : invalid_parameters)
     {
-        if (zbm::status_to_zcl_status(status) != ZB_ZCL_STATUS_INVALID_FIELD)
+        if (zbm::status_to_zcl_status(status) != ZB_ZCL_STATUS_INVALID_VALUE)
         {
             std::fprintf(stderr, "real-sign status mapping failed for %d\n", status);
             ++failures;

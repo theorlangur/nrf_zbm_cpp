@@ -292,7 +292,7 @@ namespace
 
         f.complete_binding(ZB_FALSE);
         CHECK(f.handler.pending_response_process == 0);
-        CHECK(zb_test_state.finish_status == ZB_ZCL_STATUS_ACTION_DENIED);
+        CHECK(zb_test_state.finish_status == ZB_ZCL_STATUS_FAIL);
         CHECK(f.handler.fast_poll_deadline_ms == 7680);
         CHECK(f.handler.fast_poll_active);
         CHECK(zb_test_state.assertion_failures == 0);

@@ -126,7 +126,7 @@ namespace
 
         auto result = f.stop(ZB_FALSE);
         f.check_dispatch(result);
-        CHECK(zb_test_state.finish_status != ZB_ZCL_STATUS_SUCCESS);
+        CHECK(zb_test_state.finish_status == ZB_ZCL_STATUS_FAIL);
         CHECK(zb_test_state.stop_fast_poll_calls == 0);
     }
 }

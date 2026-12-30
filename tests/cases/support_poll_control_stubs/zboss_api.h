@@ -83,7 +83,8 @@ static inline void zb_test_assert(int condition);
 #define ZB_ZCL_STATUS_SUCCESS 0
 #define ZB_ZCL_STATUS_FAIL 1
 #define ZB_ZCL_STATUS_UNSUP_CMD 0x81
-#define ZB_ZCL_STATUS_INVALID_FIELD 0x87
+#define ZB_ZCL_STATUS_INVALID_FIELD 0x85
+#define ZB_ZCL_STATUS_INVALID_VALUE 0x87
 #define ZB_ZCL_STATUS_ACTION_DENIED 0x7f
 
 #define ZB_ZCL_ATTR_TYPE_NULL 0x00

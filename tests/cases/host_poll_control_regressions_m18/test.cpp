@@ -261,6 +261,7 @@ namespace
 
             auto result = f.cluster.on_set_long_poll(101);
             CHECK(result.status == RET_INVALID_PARAMETER_1);
+            CHECK(zbm::status_to_zcl_status(result.status) == ZB_ZCL_STATUS_INVALID_VALUE);
             CHECK(f.cluster.long_poll_interval == 20);
             CHECK(zb_test_state.set_long_poll_interval_calls == 0);
             CHECK(zb_test_state.nvram_write_calls == 0);
@@ -279,6 +280,7 @@ namespace
 
             auto result = f.cluster.on_set_long_poll(5);
             CHECK(result.status == RET_INVALID_PARAMETER_1);
+            CHECK(zbm::status_to_zcl_status(result.status) == ZB_ZCL_STATUS_INVALID_VALUE);
             CHECK(f.cluster.long_poll_interval == 20);
             CHECK(zb_test_state.set_long_poll_interval_calls == 0);
             CHECK(zb_test_state.nvram_write_calls == 0);
@@ -291,12 +293,14 @@ namespace
 
             auto result = f.cluster.on_set_short_poll(0);
             CHECK(result.status == RET_INVALID_PARAMETER_1);
+            CHECK(zbm::status_to_zcl_status(result.status) == ZB_ZCL_STATUS_INVALID_VALUE);
             CHECK(f.cluster.short_poll_interval == 2);
             CHECK(zb_test_state.set_fast_poll_interval_calls == 0);
             CHECK(zb_test_state.nvram_write_calls == 0);
 
             result = f.cluster.on_set_short_poll(21);
             CHECK(result.status == RET_INVALID_PARAMETER_1);
+            CHECK(zbm::status_to_zcl_status(result.status) == ZB_ZCL_STATUS_INVALID_VALUE);
             CHECK(f.cluster.short_poll_interval == 2);
             CHECK(zb_test_state.set_fast_poll_interval_calls == 0);
             CHECK(zb_test_state.nvram_write_calls == 0);
