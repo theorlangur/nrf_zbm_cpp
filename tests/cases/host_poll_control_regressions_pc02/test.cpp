@@ -97,7 +97,7 @@ namespace
             callback(param);
         }
 
-        void start_and_confirm()
+        void start_and_confirm(zb_time_t expected_window_ms = 7680)
         {
             prepare_buffer();
             handler.start();
@@ -105,9 +105,15 @@ namespace
             complete_send(RET_OK);
             CHECK(handler.active_response_window);
             CHECK(handler.fast_poll_active);
-            CHECK(handler.fast_poll_deadline_ms == 7680);
+            CHECK(handler.fast_poll_deadline_ms == expected_window_ms);
             CHECK(zb_test_state.pim_fast_poll_refcount == 1);
             CHECK(zb_test_state.pim_stop_without_start_calls == 0);
+        }
+
+        zb_time_t short_window_ms() const
+        {
+            return ZB_TIME_BEACON_INTERVAL_TO_MSEC(
+                ZB_MILLISECONDS_TO_BEACON_INTERVAL(250U * cluster.check_in_interval));
         }
 
         zb_zcl_parsed_hdr_t prepare_command(const uint8_t *payload, std::size_t payload_size,
@@ -210,25 +216,28 @@ namespace
     void test_pending_check_in_waits_for_longest_window()
     {
         fixture f;
-        f.cluster.check_in_interval = 1; // 250 ms: deliberately shorter than the response window
-        f.start_and_confirm();
+        f.cluster.check_in_interval = 1; // 250 ms, rounded to 17 beacon intervals
+        f.start_and_confirm(f.short_window_ms());
 
-        f.advance_and_fire(300);
+        f.advance_and_fire(100);
+        const auto response_time = zb_test_state.uptime_ms;
+        f.check_successful_response(f.check_in_response(true, 40)); // 10 s from response
+        const auto extended_deadline = response_time + 10000;
+        CHECK(f.handler.fast_poll_deadline_ms == extended_deadline);
+        CHECK(!f.handler.pending_check_in);
+
+        // The next Check-in and the initial watchdog are due together.
+        // The admitted response keeps the fast-poll window open.
+        f.advance_and_fire(f.short_window_ms() + 1 - response_time);
         CHECK(f.handler.pending_check_in);
         CHECK(f.handler.in_flight_check_in == 0);
-        CHECK(zb_test_state.delayed_callback == nullptr);
-
-        f.check_successful_response(f.check_in_response(true, 40)); // deadline 10.3 s
-        CHECK(f.handler.fast_poll_deadline_ms == 10300);
-        CHECK(f.handler.pending_check_in);
-
-        f.advance_and_fire(7380); // original 7.68 s watchdog
         CHECK(f.handler.active_response_window);
         CHECK(f.handler.fast_poll_active);
-        CHECK(f.handler.pending_check_in);
+        CHECK(f.handler.fast_poll_deadline_ms == extended_deadline);
+        CHECK(zb_test_state.delayed_callback == nullptr);
         CHECK(zb_test_state.pim_fast_poll_refcount == 1);
 
-        f.advance_and_fire(3000); // extended deadline and its wait alarm
+        f.advance_and_fire(11000); // extended deadline and its wait alarm
         CHECK(!f.handler.pending_check_in);
         CHECK(!f.handler.active_response_window);
         CHECK(!f.handler.fast_poll_active);
@@ -336,7 +345,7 @@ namespace
     {
         fixture f;
         f.cluster.check_in_interval = 1;
-        f.start_and_confirm();
+        f.start_and_confirm(f.short_window_ms());
         f.check_successful_response(f.check_in_response(true, 40));
         f.advance_and_fire(300);
         CHECK(f.handler.pending_check_in);
@@ -362,7 +371,7 @@ namespace
     {
         fixture f;
         f.cluster.check_in_interval = 1;
-        f.start_and_confirm();
+        f.start_and_confirm(f.short_window_ms());
         f.check_successful_response(f.check_in_response(true, 40));
         f.advance_and_fire(300);
         CHECK(f.handler.pending_check_in);

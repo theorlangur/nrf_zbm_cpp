@@ -44,6 +44,7 @@ static inline void zb_test_assert(int condition);
 #define ZB_MILLISECONDS_TO_BEACON_INTERVAL(ms) \
     ((zb_time_t)(((zb_uint64_t)(ms) * 1000U + (ZB_BEACON_INTERVAL_USEC - 1U)) / ZB_BEACON_INTERVAL_USEC))
 #define ZB_QUARTERECONDS_TO_BEACON_INTERVAL(qs) ZB_MILLISECONDS_TO_BEACON_INTERVAL(250U * (qs))
+#define ZB_TIME_BEACON_INTERVAL_TO_MSEC(t) ((zb_time_t)(((zb_uint64_t)(t) * ZB_BEACON_INTERVAL_USEC) / 1000U))
 #define ZB_QUARTERECONDS_TO_MSEC(qs) ((qs) * 250)
 #define ZB_BZERO(ptr, size) memset((ptr), 0, (size))
 
