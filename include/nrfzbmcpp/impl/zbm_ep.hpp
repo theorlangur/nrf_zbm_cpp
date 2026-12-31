@@ -228,6 +228,17 @@ namespace zbm
         { h.init(ep) };
     };
 
+    template<class EP>
+    concept is_ep_front = requires(){
+        typename EP::ep_front_tag_t;
+    };
+
+    template<class H, class EP>
+    concept cluster_handler_can_init_with_ep_front = requires(H h, EP &ep){
+        { is_ep_front<EP> };
+        { h.init(ep) };
+    };
+
     consteval std::string generate_cluster_handler_name(std::string prefix, uint16_t cluster_id, role_t role)
     {
         auto mem_name = refl::name_with_hex<4>(prefix, cluster_id);
@@ -302,6 +313,8 @@ namespace zbm
 
         struct ep_front_t: ep_type_t
         {
+            using ep_front_tag_t = void;
+            static constexpr auto kEP = epa.ep;
 
             /**********************************************************************/
             /* Various types and declarations and statics                         */
@@ -652,6 +665,14 @@ namespace zbm
                 return [:ep_ref:].[:c->cluster:];
             }
 
+            template<class ClusterType>
+            static consteval auto cluster_member_reflection()
+            {
+                constexpr auto c = find_cluster(^^ClusterType);
+                static_assert(c, "Cannot find a cluster");
+                return c->cluster;
+            }
+
             void init()
             {
                 [[maybe_unused]]auto bufsAllocationFailures = g_PreAllocBufs.init();
@@ -659,9 +680,12 @@ namespace zbm
 
                 template for(constexpr auto m : std::define_static_array(std::meta::nonstatic_data_members_of(^^handlers_t, std::meta::access_context::current())))
                 {
-                    if constexpr (cluster_handler_can_init_with_ep<typename [:std::meta::type_of(m):]>)
+                    using cluster_handler_type_t = typename [:std::meta::type_of(m):];
+                    if constexpr (cluster_handler_can_init_with_ep_front<cluster_handler_type_t, std::remove_cvref_t<decltype(*this)>>)
+                        handlers.[:m:].init(*this);
+                    else if constexpr (cluster_handler_can_init_with_ep<cluster_handler_type_t>)
                         handlers.[:m:].init(epa.ep);
-                    else if constexpr (cluster_handler_can_init<typename [:std::meta::type_of(m):]>)
+                    else if constexpr (cluster_handler_can_init<cluster_handler_type_t>)
                         handlers.[:m:].init();
                 }
             }
