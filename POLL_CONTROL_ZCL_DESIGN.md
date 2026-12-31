@@ -299,12 +299,13 @@ review:
 - **PC-10 resource failures:** delayed output-buffer allocation and ordinary
   next-Check-in alarm scheduling failures are reported through `global_error()`
   without automatic recovery. The incoming Check-in Response/Fast Poll Stop
-  bind-check path now copies the payload/header, reuses and repacks the existing
-  buffer, and has a compile-time capacity assertion for the inspected
+  bind-check path now copies the payload/header, repacks the existing buffer,
+  and has a compile-time capacity assertion for the inspected
   single-default ZBOSS mult-buffer layout. It does not allocate another buffer.
-  The repack result is still unchecked before `memcpy`, and the inspected ZBOSS
-  failure paths call `zb_verify()`; explicit runtime failure handling and the
-  later Default Response/APS send path remain open.
+  `zb_buf_initial_alloc()` resets the buffer metadata and centers the data, so
+  the separate `zb_buf_reuse()` call is not needed. The repack result is still
+  unchecked before `memcpy`, and the inspected ZBOSS failure paths call
+  `zb_verify()`; explicit runtime failure handling remains open.
 
   There is no non-mutating public query for current free data/tail capacity in
   the inspected ZBOSS API. The new assertion instead checks the single-buffer
@@ -312,8 +313,9 @@ review:
   aligned header/payload data plus two aligned request/response tail margins.
   This assumes matching ZBOSS headers/library and the inspected mult-buffer
   configuration; it is not a runtime free-space query or proof for every buffer.
-  Static ARM header/object inspection measured a 152-byte data array, a 12-byte
-  header, 4-byte allocation alignment, a 28-byte parsed header, an 8-byte bind
+  Static ARM header/object inspection of the application C++ include path measured
+  a 152-byte data array, a 12-byte header, 4-byte allocation alignment, a 28-byte
+  parsed header, an 8-byte bind
   request, a 6-byte bind response, and a 3-byte Check-in Response payload. The
   resulting conservative bounds are 64 bytes for Check-in Response and 60 bytes
   for Fast Poll Stop; the host-stub equivalents are 76 and 72 bytes. The earlier
@@ -323,8 +325,39 @@ review:
   These are not whole incoming-ZCL minimums. `zb_buf_get_max_size()` remains the
   runtime total-capacity query, not a remaining-free-space query. Host stubs now
   model the buffer metadata and centered repack, and a compile-fail regression
-  verifies that an undersized buffer produces the intended assertion. PC-10
-  remains open for runtime failure handling and on-target validation.
+  verifies that an undersized buffer produces the intended assertion.
+
+  Static Default Response/APS review: `ZB_ZCL_PROCESS_COMMAND_FINISH` uses the
+  non-manufacturer `ZB_ZCL_SEND_DEFAULT_RESP` path with a NULL callback. Its ZCL
+  data is 5 bytes (a 3-byte short frame header plus a 2-byte Default Response
+  payload). The ZBOSS C target-header probe gives a 29-byte
+  `zb_apsde_data_req_t`; the inspected tail allocator rounds that to 32 bytes.
+  The actual data-plus-APS footprint is 37 bytes, or 40 bytes with the data
+  conservatively rounded to 8. No send-status tail is allocated on this
+  NULL-callback path. The response starts with `zb_buf_reuse()`, not centered
+  `zb_buf_initial_alloc()`, so the centered-allocation formula does not apply.
+  The 37/40-byte footprint is numerically below the reported 60/64-byte
+  bind-check bounds, but that is not a general response-path proof; no separate
+  response-path assertion was added. Later APS/NWK tail allocations and other
+  buffer configurations are not covered.
+
+  The application C++ and ZBOSS C probes use different configuration macros
+  (their parsed-header probes report 28 and 29 bytes respectively). No ABI
+  conclusion is drawn from mixing them. The response bound is conditional on
+  the C-probe APS layout and must be revalidated with matching target headers.
+
+  The response macro also discards the `zb_zcl_finish_and_send_packet()` return
+  value. With a NULL callback, ZBOSS can return an error without freeing the
+  buffer; `RET_CANCELLED` has path-dependent ownership as well. The Poll Control
+  Default Response path does not implement the raw-send cleanup policy. Final
+  APS scheduling also discards the scheduler callback's return value; whether
+  that failure changes ownership is not visible in the inspected source and is
+  not claimed here. No blind free or incoming-pointer check was added; this
+  remains a separate runtime/design item.
+
+  PC-10 remains open for repack/runtime send-failure handling and on-target
+  validation. The response calculation above is static and does not assert
+  runtime capacity.
 - **PC-11 initialization:** handler initialization remains lazy, leaving a
   window in which callbacks or validators can observe a null global handler.
 - **Additional review notes:** optional attributes are detected using object
@@ -348,4 +381,6 @@ plus host-stub testing. The compile-time assertion assumes matching ZBOSS
 headers/library and the inspected single-default mult-buffer configuration; it
 does not establish actual target buffer capacity, all tail-layout
 configurations, runtime ZBOSS assertion behavior, or on-device incoming-ZCL
-handling. No on-device validation is implied by this document.
+handling. The Default Response size and send-ownership review is also static;
+the host stubs do not execute that ZBOSS path. No on-device validation is
+implied by this document.
