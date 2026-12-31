@@ -234,8 +234,7 @@ namespace zbm
     };
 
     template<class H, class EP>
-    concept cluster_handler_can_init_with_ep_front = requires(H h, EP &ep){
-        { is_ep_front<EP> };
+    concept cluster_handler_can_init_with_ep_front = is_ep_front<EP> && requires(H h, EP &ep){
         { h.init(ep) };
     };
 
