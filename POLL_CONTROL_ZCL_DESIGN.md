@@ -363,14 +363,16 @@ review:
   In this application that signal is `ZB_ZDO_SIGNAL_SKIP_STARTUP`, because
   `zigbee_enable()` uses `zboss_start_no_autostart()`; `tpl_signal_handler()`
   calls `zb_ctx.init()` before the default handler starts BDB commissioning.
-  The inspected startup path does not establish a general pre-first-signal
-  Poll Control callback/null-handler window. The remaining concern is that
-  annotation-driven Check-in startup and PIM configuration occur at
-  `SKIP_STARTUP`, before BDB/MAC upper-layer startup. Host stubs verify those
-  calls only, not real PIM ordering, so PC-11 remains open for an explicit
-  initialization policy and target validation. The application's send/read
-  illustration before `zigbee_enable()` is a separate pre-initialization call
-  site.
+  The scheduler and buffer pool exist at this point, so handler initialization
+  and delayed alarm scheduling are not inherently too early. However,
+  `configure_poll_control()` also calls `zb_zdo_pim_set_long_poll_interval()`.
+  The ZBOSS API explicitly says Long Poll configuration should be done after
+  joining because joining resets it to the default. Early annotation-driven
+  Long Poll configuration can therefore be overwritten. The same helper calls
+  the Fast Poll Interval and Fast Poll Timeout setters too, but the inspected
+  API note proves the Long Poll hazard, not their reset behavior. PC-11 should
+  defer or reapply PIM configuration after a successful join/rejoin; host
+  stubs do not validate that runtime behavior.
 - **Additional review notes:** optional attributes are detected using object
   size in some derived types, and Check-in Response Boolean wire values are
   not strictly validated. The adjacent button helper also needs reserved
