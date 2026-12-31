@@ -322,6 +322,11 @@ namespace zbm
                         if (callback_on_check_in)
                             callback_on_check_in(ZB_BUF_INVALID);
                         free_buf = false;
+                    }else
+                    {
+                        //is unexpected for a case when a callback is provided
+                        ZB_ASSERT(false);
+                        global_error(r, ep, kZB_ZCL_CLUSTER_ID_POLL_CTRL);
                     }
 
                     if (dataset_dirty)
