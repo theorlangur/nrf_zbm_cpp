@@ -410,6 +410,8 @@ namespace zbm
                 uint8_t *pRaw = (uint8_t *)zb_buf_begin(param);
                 std::memcpy(args, pRaw, param_size);
 
+                // initial_alloc() resets the buffer metadata and centers the
+                // header/payload data; no separate zb_buf_reuse() is needed.
                 pRaw = (uint8_t*)zb_buf_initial_alloc(param, param_size + sizeof(zb_zcl_parsed_hdr_t));
                 std::memcpy(pRaw, &cmd_info, sizeof(cmd_info));
                 std::memcpy(pRaw + sizeof(cmd_info), args, sizeof(args));
