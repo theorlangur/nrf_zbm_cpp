@@ -104,13 +104,26 @@ namespace zbm
         static void on_scheduled_alarm(uint8_t param)
         {
             auto e = g_TimerList.GetEntry(param);
-            g_TimerList.Free(e.pAlarm->h);
-            e.pAlarm->h = timer_list_t::kInvalidHandle;
-            CB(e);
+            bool call = true;
+            {
+                thread::lock_guard_t l(&e.pAlarm->m_Lock);
+                if (e.pAlarm->h != timer_list_t::kInvalidHandle)
+                {
+                    g_TimerList.Free(e.pAlarm->h);
+                    e.pAlarm->h = timer_list_t::kInvalidHandle;
+                }else
+                    call = false;
+            }
+            if (call)
+                CB(e);
         }
 
-        const char *pDescr = nullptr;
         timer_list_t::handle_t h = timer_list_t::kInvalidHandle;
+
+        alarm_t(alarm_t const&) = delete;
+        alarm_t(alarm_t &&) = delete;
+        alarm_t& operator=(alarm_t const&) = delete;
+        alarm_t& operator=(alarm_t &&) = delete;
 
         ~alarm_t() { Cancel(); }
 
@@ -123,6 +136,7 @@ namespace zbm
         template<auto CB>
         void Cancel()
         {
+            thread::lock_guard_t l(&m_Lock);
             if (IsRunning())
             {
                 zigbee_schedule_alarm_cancel(on_scheduled_alarm<CB>, h);
@@ -137,6 +151,7 @@ namespace zbm
             Cancel<CB>();
             if (auto r = g_TimerList.Allocate())
             {
+                thread::lock_guard_t l(&m_Lock);
                 auto &v = *r;
                 h = v.h;
                 static_assert(sizeof(void*) == sizeof(callback_t));
@@ -150,11 +165,19 @@ namespace zbm
                     //soon we'll be out of handles - let's restart at a convenient moment
                     g_RunningOutOfHandles = true;
                 }
-                return zigbee_schedule_alarm(on_scheduled_alarm<CB>, h, ZB_MILLISECONDS_TO_BEACON_INTERVAL(time));
+                auto ret = zigbee_schedule_alarm(on_scheduled_alarm<CB>, h, ZB_MILLISECONDS_TO_BEACON_INTERVAL(time));
+                if (ret != RET_OK)
+                {
+                    //rollback
+                    g_TimerList.Free(h);
+                    h = timer_list_t::kInvalidHandle;
+                }
+                return ret;
             }else
                 return RET_NO_MEMORY;
         }
 
+        ALARM_LIST_LOCK_TYPE m_Lock;
     public:
         static void deactivate_counter_of_death()
         {
