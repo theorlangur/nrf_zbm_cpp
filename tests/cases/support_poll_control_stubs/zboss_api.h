@@ -871,10 +871,13 @@ static inline zb_ret_t zb_zcl_finish_and_send_packet_new(zb_bufid_t buf, void *d
 {
     (void)data; (void)addr; (void)mode; (void)dst_ep; (void)src_ep;
     (void)profile; (void)cluster; (void)a; (void)b; (void)c;
-    if (zb_test_state.send_result == RET_OK)
+    /* With a callback, ZBOSS reports submission failures through the
+     * status-abort callback and returns RET_OK. */
+    if (cb != nullptr)
     {
         zb_test_state.send_status_callback = cb;
         zb_test_state.send_status_param = buf;
+        return RET_OK;
     }
     return zb_test_state.send_result;
 }

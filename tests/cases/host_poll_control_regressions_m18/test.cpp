@@ -359,7 +359,6 @@ namespace
         fixture f;
         f.cluster.check_in_interval = ZB_ZCL_POLL_CONTROL_CHECKIN_INTERVAL_NO_CHECK_IN_VALUE;
         f.prepare_buffer();
-        zb_test_state.send_result = RET_ERROR;
         f.handler.start();
 
         CHECK(zb_test_state.delayed_callback == nullptr);
@@ -382,9 +381,15 @@ namespace
         fixture f;
         f.cluster.check_in_interval = 10;
         f.prepare_buffer();
-        zb_test_state.send_result = RET_ERROR;
         f.handler.start();
         f.complete_delayed(1);
+
+        // ZBOSS accepts the callback-based send and reports the submission
+        // failure later through zb_zcl_command_send_status_t.
+        CHECK(zb_test_state.send_status_callback != nullptr);
+        CHECK(f.handler.in_flight_check_in_sent == 1);
+        CHECK(zb_test_state.schedule_alarm_calls == 0);
+        f.complete_send(RET_ERROR);
 
         CHECK(zb_test_state.send_status_callback == nullptr);
         CHECK(f.handler.in_flight_check_in_sent == 0);

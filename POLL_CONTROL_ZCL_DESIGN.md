@@ -358,8 +358,19 @@ review:
   PC-10 remains open for repack/runtime send-failure handling and on-target
   validation. The response calculation above is static and does not assert
   runtime capacity.
-- **PC-11 initialization:** handler initialization remains lazy, leaving a
-  window in which callbacks or validators can observe a null global handler.
+- **PC-11 initialization:** endpoint/handler initialization and optional
+  annotation-driven configuration still run on the first application signal.
+  In this application that signal is `ZB_ZDO_SIGNAL_SKIP_STARTUP`, because
+  `zigbee_enable()` uses `zboss_start_no_autostart()`; `tpl_signal_handler()`
+  calls `zb_ctx.init()` before the default handler starts BDB commissioning.
+  The inspected startup path does not establish a general pre-first-signal
+  Poll Control callback/null-handler window. The remaining concern is that
+  annotation-driven Check-in startup and PIM configuration occur at
+  `SKIP_STARTUP`, before BDB/MAC upper-layer startup. Host stubs verify those
+  calls only, not real PIM ordering, so PC-11 remains open for an explicit
+  initialization policy and target validation. The application's send/read
+  illustration before `zigbee_enable()` is a separate pre-initialization call
+  site.
 - **Additional review notes:** optional attributes are detected using object
   size in some derived types, and Check-in Response Boolean wire values are
   not strictly validated. The adjacent button helper also needs reserved
@@ -373,7 +384,9 @@ open issues into approved ZCL deviations.
 
 The host regression cases cover the selected response-window, stop-policy,
 status-mapping, persistence-hook, lifecycle, and bind-check repack behavior,
-including a negative compile-time buffer-capacity case. They use ZBOSS stubs
+including a negative compile-time buffer-capacity case. C-03/C-05 cover the
+unannotated/annotated initialization paths and the endpoint concept, and M-18
+models callback-based send failure through the status callback. They use ZBOSS stubs
 and do not establish real APS binding-table fan-out, NVRAM dataset
 compatibility, PIM scheduler behavior, on-wire Default Response statuses, or
 hardware timing. The buffer review is static source/linked-object inspection
