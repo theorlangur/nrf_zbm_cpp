@@ -3,6 +3,7 @@ project(NrfZBMCpp VERSION 1.0.0 LANGUAGES CXX)
 
 set(ZCL_SRC
     src/zcl/zbm_zcl_poll_ctrl_impl.cpp
+    src/tools/zbm_linked_list.cpp
 )
 
 add_library(NrfZBMCpp STATIC ${ZCL_SRC})
