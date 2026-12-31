@@ -44,10 +44,32 @@ namespace
 int main()
 {
     zb_test_state = {};
-    device.init();
+    auto dispatch = [](unsigned signal, zb_ret_t status)
+    {
+        zb_test_state.app_signal = signal;
+        zb_test_state.app_signal_status = status;
+        (void)zbm::tpl_signal_handler<device>(1);
+    };
 
+    dispatch(ZB_ZDO_SIGNAL_SKIP_STARTUP, RET_OK);
     auto &handler = device.ep<1>().handler<zbm::zcl::poll_ctrl_auto_t>();
     CHECK(handler.ep == 1);
+    CHECK(handler.callback_on_check_in == nullptr);
+    CHECK(zb_test_state.schedule_alarm_calls == 0);
+    CHECK(zb_test_state.set_long_poll_interval_calls == 0);
+    CHECK(zb_test_state.set_fast_poll_interval_calls == 0);
+    CHECK(zb_test_state.set_fast_poll_timeout_calls == 0);
+
+    // A failed rejoin attempt must not configure Poll Control or consume the
+    // pending steering handler.
+    dispatch(ZB_BDB_SIGNAL_DEVICE_REBOOT, RET_ERROR);
+    CHECK(handler.callback_on_check_in == nullptr);
+    CHECK(zb_test_state.schedule_alarm_calls == 0);
+    CHECK(zb_test_state.set_long_poll_interval_calls == 0);
+    CHECK(zb_test_state.set_fast_poll_interval_calls == 0);
+    CHECK(zb_test_state.set_fast_poll_timeout_calls == 0);
+
+    dispatch(ZB_BDB_SIGNAL_STEERING, RET_OK);
     CHECK(handler.callback_on_check_in == on_check_in);
     CHECK(handler.in_flight_check_in == 0);
     CHECK(handler.in_flight_check_in_sent == 0);
@@ -55,6 +77,7 @@ int main()
     CHECK(zb_test_state.set_long_poll_interval_calls == 1);
     CHECK(zb_test_state.set_fast_poll_interval_calls == 1);
     CHECK(zb_test_state.set_fast_poll_timeout_calls == 1);
+    CHECK(zb_test_state.default_signal_calls == 3);
     CHECK(zb_test_state.assertion_failures == 0);
 
     return failures == 0 ? 0 : 1;

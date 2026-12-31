@@ -214,6 +214,9 @@ static inline void zb_test_assert(int condition);
 
 #define ZB_ZDO_SIGNAL_DEFAULT_START 0
 #define ZB_DEBUG_SIGNAL_TCLK_READY 100
+#define ZB_ZDO_SIGNAL_SKIP_STARTUP 1
+#define ZB_BDB_SIGNAL_DEVICE_REBOOT 6
+#define ZB_BDB_SIGNAL_STEERING 10
 #define ZB_ZDO_SIGNAL_DEVICE_ANNCE 1
 #define ZB_ZDO_SIGNAL_LEAVE 2
 #define ZB_NWK_SIGNAL_DEVICE_ASSOCIATED 3
@@ -544,6 +547,10 @@ typedef struct zb_test_state_s
     zb_callback_t last_canceled_callback;
     zb_uint8_t last_canceled_param;
     unsigned assertion_failures;
+
+    unsigned app_signal;
+    zb_ret_t app_signal_status;
+    unsigned default_signal_calls;
 } zb_test_state_t;
 
 #ifdef __cplusplus
@@ -711,7 +718,7 @@ static inline void *zb_buf_initial_alloc(zb_bufid_t buf, zb_uint_t size)
     zb_test_state.buffer_begin = (uint8_t *)zb_test_state.buffer_allocation_begin + offset;
     return zb_test_state.buffer_begin;
 }
-static inline zb_ret_t zb_buf_get_status(zb_bufid_t buf) { (void)buf; return RET_OK; }
+static inline zb_ret_t zb_buf_get_status(zb_bufid_t buf) { (void)buf; return zb_test_state.app_signal_status; }
 
 static inline void zb_test_process_command_finish(zb_bufid_t buf, zb_zcl_parsed_hdr_t *info, zb_uint8_t status)
 {
@@ -990,9 +997,18 @@ static inline zb_uint16_t zb_address_short_by_ieee(const zb_ieee_addr_t ieee)
 }
 static inline unsigned zb_get_app_signal(zb_bufid_t buf, zb_zdo_app_signal_hdr_t **header)
 {
-    (void)buf; (void)header; return 0;
+    (void)buf;
+    static zb_zdo_app_signal_hdr_t signal_header;
+    if (header)
+        *header = &signal_header;
+    return zb_test_state.app_signal;
 }
-static inline zb_ret_t zigbee_default_signal_handler(zb_bufid_t buf) { (void)buf; return RET_OK; }
+static inline zb_ret_t zigbee_default_signal_handler(zb_bufid_t buf)
+{
+    (void)buf;
+    ++zb_test_state.default_signal_calls;
+    return RET_OK;
+}
 
 #ifdef __cplusplus
 }

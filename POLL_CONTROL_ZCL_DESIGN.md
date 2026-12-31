@@ -125,8 +125,12 @@ a full ZCL multi-client state machine.
 
 `callback_on_check_in` is an optional notification invoked when an outgoing
 Check-in is actually accepted for sending, not a callback that must run at
-`handler::start()`. The helper assigns the callback before its delayed start,
-so the earlier assignment-ordering window is not present.
+`handler::start()`. When the helper runs, it assigns the callback before its
+delayed start, so the earlier assignment-ordering window is not present. For
+annotation-driven configuration (`auto_config=true`), callback assignment and
+the delayed start are both deferred until a successful `STEERING` or
+`DEVICE_REBOOT` signal. The direct/manual `auto_config=false` path remains
+immediate.
 
 ## 3. Response-window and multi-client policy
 
@@ -243,10 +247,10 @@ open PC-09 items.
 - `long_poll_at_start` for the initial PIM long-poll interval; and
 - `start_awake_time` for how long the temporary startup interval is used.
 
-For a sleepy device with a nonzero awake time, the helper intentionally uses
-a temporary PIM long-poll interval and later restores the cluster's Long Poll
-Interval when it is not the reserved unknown value. This is an
-application/power-management configuration policy, not a claim that the PIM
+For a sleepy device with a nonzero awake time, when the helper runs it
+intentionally uses a temporary PIM long-poll interval and later restores the
+cluster's Long Poll Interval when it is not the reserved unknown value. This is
+an application/power-management configuration policy, not a claim that the PIM
 interval and the ZCL attribute are always identical during startup.
 
 For non-sleepy devices, and for sleepy devices with `start_awake_time == 0`,
@@ -255,9 +259,36 @@ reserved unknown value. The normal quartersecond-to-millisecond conversions
 at the ZCL/PIM boundary are deliberate unit handling, not deviations.
 
 The helper also initializes Fast Poll Interval from `short_poll_interval` and
-Fast Poll Timeout from `fast_poll_timeout` using the same conversion. All three
-PIM settings are initialized at startup; the sleepy temporary Long Poll
-interval is the intentional exception during the awake period.
+Fast Poll Timeout from `fast_poll_timeout` using the same conversion. For the
+annotation-driven path, all three PIM settings are initialized only after a
+successful join/rejoin signal; the sleepy temporary Long Poll interval is the
+intentional exception during the awake period. The direct/manual path initializes
+them immediately.
+
+### Delayed annotation-driven PIM configuration
+
+The original PC-11 concern was that `SKIP_STARTUP` occurs before joining, while
+ZBOSS documents Long Poll configuration as something that should be done after
+joining because joining resets it to the default. In this application the first
+signal is `ZB_ZDO_SIGNAL_SKIP_STARTUP`: `zigbee_enable()` uses
+`zboss_start_no_autostart()`, and `tpl_signal_handler()` calls `zb_ctx.init()`
+before default BDB handling.
+
+For an annotated `poll_ctrl_auto_t` member, `handler::init(ep)` performs normal
+endpoint/handler initialization and registers one-shot handlers for
+`ZB_BDB_SIGNAL_STEERING` and `ZB_BDB_SIGNAL_DEVICE_REBOOT`. It does not assign
+the Check-in callback, start delayed Check-ins, or call the PIM setters at
+`SKIP_STARTUP`. The one-shot dispatcher passes the signal status to the callback.
+A failed signal leaves the handler pending; a successful signal runs the
+configuration once. Unannotated members receive only normal endpoint/handler
+initialization.
+
+This is a resolved PC-11 ordering issue for the annotation-driven path, not a
+claim about the direct/manual `auto_config=false` path, which remains immediate.
+The ZBOSS source note proves the Long Poll reset hazard, not equivalent reset
+behavior for Fast Poll Interval or Fast Poll Timeout. Host tests verify the
+call sequence and status handling only; they do not establish on-device PIM
+behavior.
 
 ## 7. ZCL declaration and interpretation choices
 
@@ -358,21 +389,6 @@ review:
   PC-10 remains open for repack/runtime send-failure handling and on-target
   validation. The response calculation above is static and does not assert
   runtime capacity.
-- **PC-11 initialization:** endpoint/handler initialization and optional
-  annotation-driven configuration still run on the first application signal.
-  In this application that signal is `ZB_ZDO_SIGNAL_SKIP_STARTUP`, because
-  `zigbee_enable()` uses `zboss_start_no_autostart()`; `tpl_signal_handler()`
-  calls `zb_ctx.init()` before the default handler starts BDB commissioning.
-  The scheduler and buffer pool exist at this point, so handler initialization
-  and delayed alarm scheduling are not inherently too early. However,
-  `configure_poll_control()` also calls `zb_zdo_pim_set_long_poll_interval()`.
-  The ZBOSS API explicitly says Long Poll configuration should be done after
-  joining because joining resets it to the default. Early annotation-driven
-  Long Poll configuration can therefore be overwritten. The same helper calls
-  the Fast Poll Interval and Fast Poll Timeout setters too, but the inspected
-  API note proves the Long Poll hazard, not their reset behavior. PC-11 should
-  defer or reapply PIM configuration after a successful join/rejoin; host
-  stubs do not validate that runtime behavior.
 - **Additional review notes:** optional attributes are detected using object
   size in some derived types, and Check-in Response Boolean wire values are
   not strictly validated. The adjacent button helper also needs reserved
@@ -387,11 +403,13 @@ open issues into approved ZCL deviations.
 The host regression cases cover the selected response-window, stop-policy,
 status-mapping, persistence-hook, lifecycle, and bind-check repack behavior,
 including a negative compile-time buffer-capacity case. C-03/C-05 cover the
-unannotated/annotated initialization paths and the endpoint concept, and M-18
-models callback-based send failure through the status callback. They use ZBOSS stubs
-and do not establish real APS binding-table fan-out, NVRAM dataset
-compatibility, PIM scheduler behavior, on-wire Default Response statuses, or
-hardware timing. The buffer review is static source/linked-object inspection
+unannotated/annotated initialization paths and the endpoint concept; C-05 also
+exercises delayed configuration through `SKIP_STARTUP`, a failed
+`DEVICE_REBOOT`, and a successful `STEERING` signal. M-18 models callback-based
+send failure through the status callback. They use ZBOSS stubs, including
+controllable signal IDs/statuses, and do not establish real APS binding-table
+fan-out, NVRAM dataset compatibility, PIM scheduler behavior, on-wire Default
+Response statuses, or hardware timing. The buffer review is static source/linked-object inspection
 plus host-stub testing. The compile-time assertion assumes matching ZBOSS
 headers/library and the inspected single-default mult-buffer configuration; it
 does not establish actual target buffer capacity, all tail-layout

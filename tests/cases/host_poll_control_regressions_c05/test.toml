@@ -2,4 +2,4 @@ action = "run"
 toolchain = "host"
 flags = ["-std=c++26", "-freflection", "-Wall", "-Wextra"]
 include_dirs = ["../support_poll_control_stubs"]
-sources = ["test.cpp", "../../../src/zcl/zbm_zcl_poll_ctrl_impl.cpp"]
+sources = ["test.cpp", "../../../src/zcl/zbm_zcl_poll_ctrl_impl.cpp", "../../../src/tools/zbm_linked_list.cpp"]
