@@ -4,9 +4,11 @@
 #include <optional>
 #include <zephyr/sys/reboot.h>
 #include <cstdint>
+#include <bitset>
 #include "../tools/zbm_function.hpp"
 #include "../tools/zbm_misc_helpers.hpp"
 #include "../tools/zbm_thread_lock.hpp"
+#include "../tools/zbm_type_traits.hpp"
 extern "C" {
 #include <zboss_api.h>
 }
@@ -48,11 +50,16 @@ namespace zbm
             std::optional<handle_entry_t> Allocate()
             {
                 thread::lock_guard_t l(&g_AlarmLock);
-                if (head != kFull)
+                for(counter_t i = 0; i < kMaxSize; ++i)
                 {
-                    auto r = head;
-                    head = entries[head].nextFree;
-                    return handle_entry_t{entries[r].entry, r};
+                    auto entry_index = (next_free_start + i) % kMaxSize;
+                    if (!used_entries.test(entry_index))
+                    {
+                        used_entries.set(entry_index);
+                        auto &e = entries[entry_index];
+                        ++next_free_start;
+                        return handle_entry_t{e, handle_t(entry_index)};
+                    }
                 }
                 return std::nullopt;
             }
@@ -60,34 +67,43 @@ namespace zbm
             void Free(handle_t h)
             {
                 thread::lock_guard_t l(&g_AlarmLock);
-                entries[h].nextFree = head;
-                head = h;
+                used_entries.reset(h);
             }
 
-            auto& GetEntry(handle_t h) { return entries[h].entry; }
+            void Block(handle_t h)
+            {
+                thread::lock_guard_t l(&g_AlarmLock);
+                blocked_entries.set(h);
+            }
+
+            std::optional<timer_entry_t> GetEntry(handle_t h) {
+                thread::lock_guard_t l(&g_AlarmLock);
+                if (blocked_entries.test(h))
+                {
+                    //unblock
+                    blocked_entries.reset(h);
+                    used_entries.reset(h);
+                    return std::nullopt;
+                }
+
+                auto &e = entries[h];
+                if (e.pAlarm && e.pAlarm->h == h)
+                    return e;
+                return std::nullopt;
+            }
 
             static constexpr timer_list_t Create()
             {
-                timer_list_t r;
-                r.head = 0;
-                for(size_t i = 0; i < kMaxSize; ++i)
-                {
-                    auto &e = r.entries[i];
-                    e.nextFree = i + 1;
-                }
-                r.entries[kMaxSize - 1].nextFree = kFull;
-                return r;
+                return timer_list_t{};
             }
 
         private:
+            using counter_t = tools::min_size_type_t<kMaxSize>::type_t;
 
-            union list_entry_t
-            {
-                uint8_t nextFree;
-                timer_entry_t entry;
-            };
-            handle_t head;
-            list_entry_t entries[kMaxSize];
+            timer_entry_t entries[kMaxSize];
+            counter_t next_free_start = 0;
+            std::bitset<kMaxSize> used_entries;
+            std::bitset<kMaxSize> blocked_entries;
 
             static ALARM_LIST_LOCK_TYPE g_AlarmLock;
         };
@@ -103,11 +119,15 @@ namespace zbm
         template<auto CB = alarm_t::on_alarm>
         static void on_scheduled_alarm(uint8_t param)
         {
-            auto e = g_TimerList.GetEntry(param);
+            auto _e = g_TimerList.GetEntry(param);
+            if (!_e)
+                return;
+
+            auto &e = *_e;
             bool call = true;
             {
                 thread::lock_guard_t l(&e.pAlarm->m_Lock);
-                if (e.pAlarm->h != timer_list_t::kInvalidHandle)
+                if ((e.pAlarm->h != timer_list_t::kInvalidHandle) && (e.pAlarm->h == param))
                 {
                     g_TimerList.Free(e.pAlarm->h);
                     e.pAlarm->h = timer_list_t::kInvalidHandle;
@@ -120,6 +140,7 @@ namespace zbm
 
         timer_list_t::handle_t h = timer_list_t::kInvalidHandle;
 
+        alarm_t() = default;
         alarm_t(alarm_t const&) = delete;
         alarm_t(alarm_t &&) = delete;
         alarm_t& operator=(alarm_t const&) = delete;
@@ -139,8 +160,11 @@ namespace zbm
             thread::lock_guard_t l(&m_Lock);
             if (IsRunning())
             {
-                zigbee_schedule_alarm_cancel(on_scheduled_alarm<CB>, h);
-                g_TimerList.Free(h);
+                auto r = zigbee_schedule_alarm_cancel(on_scheduled_alarm<CB>, h);
+                if (r != RET_OVERFLOW)
+                    g_TimerList.Free(h);
+                else
+                    g_TimerList.Block(h);//not releasing, it won't be allocated for anyone else, will be eventually released when callback will be invoked
                 h = timer_list_t::kInvalidHandle;
             }
         }
@@ -149,9 +173,12 @@ namespace zbm
         zb_ret_t Setup(callback_t cb, void *param, uint32_t time)
         {
             Cancel<CB>();
+            thread::lock_guard_t l(&m_Lock);
+            if (h != timer_list_t::kInvalidHandle)
+                return RET_ALREADY_EXISTS;
+
             if (auto r = g_TimerList.Allocate())
             {
-                thread::lock_guard_t l(&m_Lock);
                 auto &v = *r;
                 h = v.h;
                 static_assert(sizeof(void*) == sizeof(callback_t));
@@ -244,8 +271,13 @@ namespace zbm
 
         zb_ret_t Setup(callback_t cb, void *param, uint32_t time)
         {
-            m_Interval = time;
-            return alarm_t::Setup<callback_t, on_timer>(cb, param, time);
+            auto ret = alarm_t::Setup<callback_t, on_timer>(cb, param, time);
+            if (ret == RET_OK)
+            {
+                thread::lock_guard_t l(&m_Lock);
+                m_Interval = time;
+            }
+            return ret;
         }
     };
 
@@ -260,7 +292,10 @@ namespace zbm
         template<class callback_t>
         zb_ret_t Setup(callback_t &&cb, uint32_t time)
         {
-            m_Callback = std::forward<callback_t>(cb);
+            {
+                thread::lock_guard_t l(&m_Lock);
+                m_Callback = std::forward<callback_t>(cb);
+            }
             return timer_t::Setup(on_timer_ext, &m_Callback, time);
         }
     };
@@ -277,7 +312,10 @@ namespace zbm
         template<class callback_t>
         zb_ret_t Setup(callback_t &&cb, uint32_t time)
         {
-            m_Callback = std::forward<callback_t>(cb);
+            {
+                thread::lock_guard_t l(&m_Lock);
+                m_Callback = std::forward<callback_t>(cb);
+            }
             return alarm_t::Setup(on_timer_ext, &m_Callback, time);
         }
     };
