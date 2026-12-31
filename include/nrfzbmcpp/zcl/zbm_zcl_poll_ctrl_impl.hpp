@@ -2,12 +2,14 @@
 #define ZBM_ZCL_POLL_CTRL_IMPL_HPP_
 
 #include "../zbm.hpp"
+#include "zbm_zcl_poll_ctrl_types.hpp"
 
 namespace zbm
 {
     namespace zcl
     {
         struct poll_ctrl_basic_auto_t;
+
         namespace poll_ctrl_impl{
             enum class in_flight_type_t
             {
@@ -45,6 +47,17 @@ namespace zbm
                 }
 
                 void init(uint8_t ep);
+
+                void init(is_ep_front auto &ep)
+                {
+                    init(ep.kEP);
+
+                    //poll cluster auto-configuration logic if there's a poll_ctrl_cfg_t annotation
+                    constexpr auto cluster_mem = ep.template cluster_member_reflection<poll_ctrl_basic_auto_t>();
+                    constexpr auto poll_cfg_annotations = std::define_static_array(std::meta::annotations_of_with_type(cluster_mem, ^^zbm::zcl::poll_ctrl_cfg_t));
+                    if constexpr (!poll_cfg_annotations.empty())
+                        configure_poll_control<std::meta::extract<zbm::zcl::poll_ctrl_cfg_t>(poll_cfg_annotations[0])>(ep);
+                }
 
                 void start(bool delayed = false);
                 void stop();
