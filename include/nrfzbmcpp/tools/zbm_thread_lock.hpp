@@ -3,6 +3,7 @@
 
 #include <utility>
 #include <zephyr/spinlock.h>
+#include "zbm_type_traits.hpp"
 
 namespace zbm{
     namespace thread{
@@ -38,7 +39,7 @@ namespace zbm{
         };
 
         template<class L>
-        struct lock_guard_t
+        struct lock_guard_t: tools::no_copy_no_move_t
         {
             lock_guard_t(L *pL):m_pLock(pL) { if (pL) m_Key = pL->lock(); }
             lock_guard_t(L &l):lock_guard_t(&l){}

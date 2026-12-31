@@ -3,6 +3,7 @@
 
 #include <chrono>
 #include "zbm_formatter.hpp"
+#include "zbm_type_traits.hpp"
 
 namespace zbm
 {
@@ -12,7 +13,7 @@ namespace zbm
         inline static constexpr const duration_ms_t kForever = duration_ms_t(-1);
 
         template<class CB>
-        struct scope_exit_t
+        struct scope_exit_t: no_copy_no_move_t
         {
             scope_exit_t(CB &&cb):m_CB(std::move(cb)){}
             ~scope_exit_t(){ m_CB(); }

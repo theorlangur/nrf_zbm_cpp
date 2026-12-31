@@ -8,6 +8,23 @@ namespace zbm
 {
     struct buf_ptr_base_t
     {
+        buf_ptr_base_t() = default;
+        buf_ptr_base_t(zb_bufid_t b): bufid(b) {}
+        buf_ptr_base_t(buf_ptr_base_t const&) = delete;
+        buf_ptr_base_t& operator=(buf_ptr_base_t const&) = delete;
+
+        buf_ptr_base_t(buf_ptr_base_t &&rhs):
+            bufid(rhs.bufid)
+        {
+            rhs.bufid = 0;
+        }
+        buf_ptr_base_t& operator=(buf_ptr_base_t &&rhs)
+        {
+            bufid = rhs.bufid;
+            rhs.bufid = 0;
+            return *this;
+        }
+
         zb_bufid_t release()
         {
             zb_bufid_t r = bufid; 

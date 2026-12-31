@@ -47,6 +47,15 @@ namespace zbm
         struct min_bit_size_type_t<N> { using type_t = uint8_t; };
         template<size_t N> requires (N > 7 && N <= 15)
         struct min_bit_size_type_t<N> { using type_t = uint16_t; };
+
+        struct no_copy_no_move_t
+        {
+            no_copy_no_move_t() = default;
+            no_copy_no_move_t(no_copy_no_move_t const &) = delete;
+            no_copy_no_move_t(no_copy_no_move_t &&) = delete;
+            no_copy_no_move_t& operator=(no_copy_no_move_t const &) = delete;
+            no_copy_no_move_t& operator=(no_copy_no_move_t &&) = delete;
+        };
     }
 }
 

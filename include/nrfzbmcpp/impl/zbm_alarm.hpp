@@ -17,7 +17,7 @@ extern "C" {
 namespace zbm
 {
     using ALARM_LIST_LOCK_TYPE=thread::spin_lock_t;
-    struct alarm_t
+    struct alarm_t: tools::no_copy_no_move_t
     {
         static constexpr uint8_t kCounterOfDeathInactive = 0xff;
         static constexpr uint8_t kCounterOfDeathValue = 6;
@@ -141,11 +141,6 @@ namespace zbm
         timer_list_t::handle_t h = timer_list_t::kInvalidHandle;
 
         alarm_t() = default;
-        alarm_t(alarm_t const&) = delete;
-        alarm_t(alarm_t &&) = delete;
-        alarm_t& operator=(alarm_t const&) = delete;
-        alarm_t& operator=(alarm_t &&) = delete;
-
         ~alarm_t() { Cancel(); }
 
         bool IsRunning() const { return h != timer_list_t::kInvalidHandle; }
