@@ -5,6 +5,8 @@
 #include <concepts>
 #include <array>
 #include <meta>
+#include "../tools/zbm_linked_list.hpp"
+#include "../tools/zbm_function.hpp"
 
 extern "C"{
 #include <zigbee/zigbee_app_utils.h>
@@ -110,6 +112,21 @@ namespace zbm
         }
     }
 
+    struct one_shot_signal_handler_t: tools::Node
+    {
+        using handler_t = tools::fixed_function_t<4, void(zb_bufid_t)>;
+
+        one_shot_signal_handler_t(int signal, handler_t h):
+            handler(std::move(h)),
+            signal_id(signal)
+        {
+        }
+        handler_t handler;
+        int signal_id;
+    };
+
+    inline tools::LinkedListT<one_shot_signal_handler_t> g_OneShotSignalHandlers;
+
     template<auto &zb_ctx, sig_handlers_t... handlers>
     zb_ret_t tpl_signal_handler(zb_bufid_t bufid)
     {
@@ -123,6 +140,16 @@ namespace zbm
         zb_zdo_app_signal_hdr_t *pHdr;
         auto signalId = zb_get_app_signal(bufid, &pHdr);
         zb_ret_t status = zb_buf_get_status(bufid);
+
+        for(auto pHandler : g_OneShotSignalHandlers)
+        {
+            if (pHandler->signal_id == signalId)
+            {
+                if (pHandler->handler)
+                    pHandler->handler(bufid);
+                pHandler->RemoveFromList();
+            }
+        }
 
         template for(constexpr auto h : {handlers...})
         {
