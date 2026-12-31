@@ -16,7 +16,7 @@ namespace zbm
         };
 
         template<poll_ctrl_cfg_t cfg, is_ep_front EpCtxT>
-        void configure_poll_control(EpCtxT &ep_ctx);
+        void configure_poll_control(EpCtxT &ep_ctx, bool auto_config = false);
     }
 }
 #endif

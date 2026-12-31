@@ -119,41 +119,62 @@ namespace zbm
         inline static constexpr uint32_t kLongPollUndefined = 0xffffffff;
 
         template<poll_ctrl_cfg_t cfg, is_ep_front EpCtxT>
-        void configure_poll_control(EpCtxT &ep_ctx)
+        void configure_poll_control(EpCtxT &ep_ctx, bool auto_config)
         {
             const auto &c = ep_ctx.template cluster<poll_ctrl_basic_auto_t>();
             auto &h = ep_ctx.template handler<poll_ctrl_basic_auto_t>();
             h.callback_on_check_in = cfg.callback_on_check_in;
             h.start(true);//starting delayed
 
-            if constexpr (cfg.sleepy_end_device)
+            static auto configPIM = [](const poll_ctrl_basic_auto_t &c)
             {
-                if constexpr (cfg.start_awake_time)
+                if constexpr (cfg.sleepy_end_device)
                 {
-                    static alarm_ext_16_t g_EnterLowPowerLongPollMode;
-                    //we start with 2-sec long poll for the first 30 seconds
-                    zb_zdo_pim_set_long_poll_interval(cfg.long_poll_at_start);
-                    g_EnterLowPowerLongPollMode.Setup([&c]{
-                            if (c.long_poll_interval != kLongPollUndefined)
-                            {
-                                zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
-                            }
-                        }, cfg.start_awake_time);
-                }else
-                {
-                    if (c.long_poll_interval != kLongPollUndefined)
+                    if constexpr (cfg.start_awake_time)
                     {
-                        zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
+                        static alarm_ext_16_t g_EnterLowPowerLongPollMode;
+                        //we start with 2-sec long poll for the first 30 seconds
+                        zb_zdo_pim_set_long_poll_interval(cfg.long_poll_at_start);
+                        g_EnterLowPowerLongPollMode.Setup([&c]{
+                                if (c.long_poll_interval != kLongPollUndefined)
+                                {
+                                    zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
+                                }
+                            }, cfg.start_awake_time);
+                    }else
+                    {
+                        if (c.long_poll_interval != kLongPollUndefined)
+                        {
+                            zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
+                        }
                     }
                 }
-            }
-            else
-            {
-                zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
-            }
+                else
+                {
+                    zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
+                }
 
-            zb_zdo_pim_set_fast_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.short_poll_interval));
-            zb_zdo_pim_set_fast_poll_timeout(ZB_QUARTERECONDS_TO_MSEC(c.fast_poll_timeout));
+                zb_zdo_pim_set_fast_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.short_poll_interval));
+                zb_zdo_pim_set_fast_poll_timeout(ZB_QUARTERECONDS_TO_MSEC(c.fast_poll_timeout));
+            };
+
+            if (auto_config)
+            {
+                static one_shot_signal_handler_t g_DelayedPIMConfigSteering{ZB_BDB_SIGNAL_STEERING, {}};
+                static one_shot_signal_handler_t g_DelayedPIMConfigReboot{ZB_BDB_SIGNAL_DEVICE_REBOOT, {}};
+                g_DelayedPIMConfigSteering.handler = [&](zb_bufid_t){
+                    g_DelayedPIMConfigReboot.RemoveFromList();
+                    configPIM(c);
+                };
+                g_DelayedPIMConfigReboot.handler = [&](zb_bufid_t){
+                    g_DelayedPIMConfigSteering.RemoveFromList();
+                    configPIM(c);
+                };
+
+                g_OneShotSignalHandlers += g_DelayedPIMConfigSteering;
+                g_OneShotSignalHandlers += g_DelayedPIMConfigReboot;
+            }else
+                configPIM(c);
         }
     }
 }
