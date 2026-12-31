@@ -114,7 +114,7 @@ namespace zbm
 
     struct one_shot_signal_handler_t: tools::Node
     {
-        using handler_t = tools::fixed_function_t<4, void(zb_bufid_t)>;
+        using handler_t = tools::fixed_function_t<sizeof(void*) * 2, void(zb_bufid_t bufid, zb_ret_t status)>;
 
         one_shot_signal_handler_t(int signal, handler_t h):
             handler(std::move(h)),
@@ -145,9 +145,9 @@ namespace zbm
         {
             if (pHandler->signal_id == signalId)
             {
-                if (pHandler->handler)
-                    pHandler->handler(bufid);
                 pHandler->RemoveFromList();
+                if (pHandler->handler)
+                    pHandler->handler(bufid, status);
             }
         }
 

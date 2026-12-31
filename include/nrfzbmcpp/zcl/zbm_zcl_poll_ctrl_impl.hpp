@@ -48,7 +48,8 @@ namespace zbm
 
                 void init(uint8_t ep);
 
-                void init(is_ep_front auto &ep)
+                template<is_ep_front EP>
+                void init(EP &ep)
                 {
                     init(ep.kEP);
 
@@ -56,7 +57,7 @@ namespace zbm
                     constexpr auto cluster_mem = ep.template cluster_member_reflection<poll_ctrl_basic_auto_t>();
                     constexpr auto poll_cfg_annotations = std::define_static_array(std::meta::annotations_of_with_type(cluster_mem, ^^zbm::zcl::poll_ctrl_cfg_t));
                     if constexpr (!poll_cfg_annotations.empty())
-                        configure_poll_control<std::meta::extract<zbm::zcl::poll_ctrl_cfg_t>(poll_cfg_annotations[0])>(ep, true);
+                        configure_poll_control<std::meta::extract<zbm::zcl::poll_ctrl_cfg_t>(poll_cfg_annotations[0]), EP, true>(ep);
                 }
 
                 void start(bool delayed = false);

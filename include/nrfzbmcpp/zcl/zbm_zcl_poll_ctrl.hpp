@@ -118,16 +118,17 @@ namespace zbm
         /**********************************************************************/
         inline static constexpr uint32_t kLongPollUndefined = 0xffffffff;
 
-        template<poll_ctrl_cfg_t cfg, is_ep_front EpCtxT>
-        void configure_poll_control(EpCtxT &ep_ctx, bool auto_config)
+        template<poll_ctrl_cfg_t cfg, is_ep_front EpCtxT, bool auto_config>
+        void configure_poll_control(EpCtxT &ep_ctx)
         {
             const auto &c = ep_ctx.template cluster<poll_ctrl_basic_auto_t>();
             auto &h = ep_ctx.template handler<poll_ctrl_basic_auto_t>();
-            h.callback_on_check_in = cfg.callback_on_check_in;
-            h.start(true);//starting delayed
 
-            static auto configPIM = [](const poll_ctrl_basic_auto_t &c)
+            static auto configPIM = [](const poll_ctrl_basic_auto_t &c, auto &h)
             {
+                h.callback_on_check_in = cfg.callback_on_check_in;
+                h.start(true);//starting delayed
+
                 if constexpr (cfg.sleepy_end_device)
                 {
                     if constexpr (cfg.start_awake_time)
@@ -158,23 +159,33 @@ namespace zbm
                 zb_zdo_pim_set_fast_poll_timeout(ZB_QUARTERECONDS_TO_MSEC(c.fast_poll_timeout));
             };
 
-            if (auto_config)
+            if constexpr (auto_config)
             {
                 static one_shot_signal_handler_t g_DelayedPIMConfigSteering{ZB_BDB_SIGNAL_STEERING, {}};
                 static one_shot_signal_handler_t g_DelayedPIMConfigReboot{ZB_BDB_SIGNAL_DEVICE_REBOOT, {}};
-                g_DelayedPIMConfigSteering.handler = [&](zb_bufid_t){
-                    g_DelayedPIMConfigReboot.RemoveFromList();
-                    configPIM(c);
+                g_DelayedPIMConfigSteering.handler = [&](zb_bufid_t, zb_ret_t status){
+                    if (status == RET_OK)
+                    {
+                        g_DelayedPIMConfigReboot.RemoveFromList();
+                        configPIM(c, h);
+                    }
+                    else
+                        g_OneShotSignalHandlers += g_DelayedPIMConfigSteering;//re-add
                 };
-                g_DelayedPIMConfigReboot.handler = [&](zb_bufid_t){
-                    g_DelayedPIMConfigSteering.RemoveFromList();
-                    configPIM(c);
+                g_DelayedPIMConfigReboot.handler = [&](zb_bufid_t, zb_ret_t status){
+                    if (status == RET_OK)
+                    {
+                        g_DelayedPIMConfigSteering.RemoveFromList();
+                        configPIM(c, h);
+                    }
+                    else
+                        g_OneShotSignalHandlers += g_DelayedPIMConfigReboot;//re-add
                 };
 
                 g_OneShotSignalHandlers += g_DelayedPIMConfigSteering;
                 g_OneShotSignalHandlers += g_DelayedPIMConfigReboot;
             }else
-                configPIM(c);
+                configPIM(c, h);
         }
     }
 }

@@ -15,8 +15,8 @@ namespace zbm
             zb_time_t start_awake_time = 30 * 1000;//30s to configure/communicate
         };
 
-        template<poll_ctrl_cfg_t cfg, is_ep_front EpCtxT>
-        void configure_poll_control(EpCtxT &ep_ctx, bool auto_config = false);
+        template<poll_ctrl_cfg_t cfg, is_ep_front EpCtxT, bool auto_config = false>
+        void configure_poll_control(EpCtxT &ep_ctx);
     }
 }
 #endif
