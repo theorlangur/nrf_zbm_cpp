@@ -136,15 +136,26 @@ namespace zbm{
                     m_pTable->m_Dtr(m_Storage);
             }
 
-            constexpr fixed_function_t(R(*pF)(Args...)):
-                m_pTable(&function::v_PlainFunc<R,Args...>)
-                ,m_pInvoker(&function::InvokeFunction<R, Args...>)
+            constexpr fixed_function_t(R(*pF)(Args...))
             {
                 static_assert(sizeof(pF) <= Sz);
-                *((typename v_table_type::Sig*)m_Storage) = pF;
+                if (pF)
+                {
+                    m_pTable = &function::v_PlainFunc<R,Args...>;
+                    m_pInvoker = &function::InvokeFunction<R, Args...>;
+                    *((typename v_table_type::Sig*)m_Storage) = pF;
+                }else
+                {
+                    m_pTable = nullptr;
+                    m_pInvoker = nullptr;
+                }
             }
 
             template<class F>
+                requires (!std::is_same_v<std::remove_cvref_t<F>, fixed_function_t> &&
+                          std::is_constructible_v<std::remove_cvref_t<F>, F> &&
+                          (std::is_lvalue_reference_v<F> || !std::is_const_v<F>)
+                          )
             constexpr fixed_function_t(F &&f):
                 m_pTable(GetVTableFor<F>())
                 ,m_pInvoker(&function::InvokeFunctor<std::remove_cvref_t<F>, R, Args...>)
@@ -152,8 +163,16 @@ namespace zbm{
                 using F_deref_t = std::remove_cvref_t<F>;
                 static_assert(alignof(F_deref_t) <= alignof(void*));
                 static_assert(sizeof(F_deref_t) <= Sz);
-                static_assert(std::is_move_constructible_v<F_deref_t>);
-                m_pTable->m_Move(m_Storage, &f);
+                if constexpr (std::is_lvalue_reference_v<F>)
+                {
+                    static_assert(std::is_copy_constructible_v<F_deref_t>);
+                    m_pTable->m_Copy(m_Storage, &f);
+                }
+                else
+                {
+                    static_assert(std::is_move_constructible_v<F_deref_t>);
+                    m_pTable->m_Move(m_Storage, &f);
+                }
             }
 
             fixed_function_t(const fixed_function_t &src):
@@ -174,7 +193,13 @@ namespace zbm{
                 ,m_pInvoker(src.m_pInvoker)
             {
                 if (m_pTable && m_pTable->m_Move)
+                {
                     m_pTable->m_Move(m_Storage, std::move(src.m_Storage));
+                    if (src.m_pTable->m_Dtr)
+                        src.m_pTable->m_Dtr(src.m_Storage);
+                    src.m_pTable = nullptr;
+                    src.m_pInvoker = nullptr;
+                }
                 else
                 {
                     m_pTable = nullptr;
@@ -209,7 +234,13 @@ namespace zbm{
                 m_pTable = src.m_pTable;
                 m_pInvoker = src.m_pInvoker;
                 if (m_pTable && m_pTable->m_Move)
+                {
                     m_pTable->m_Move(m_Storage, src.m_Storage);
+                    if (src.m_pTable->m_Dtr)
+                        src.m_pTable->m_Dtr(src.m_Storage);
+                    src.m_pTable = nullptr;
+                    src.m_pInvoker = nullptr;
+                }
                 else
                 {
                     m_pTable = nullptr;
