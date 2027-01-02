@@ -320,9 +320,10 @@ Design document: [PERSISTENCE.md](PERSISTENCE.md).
 
 ## 14. Build — `CMakeLists.txt`
 
-`NrfZBMCpp` is a static library (one TU) with `INTERFACE` include directory,
-PUBLIC `-freflection`, and an optional `zephyr_interface` link so it inherits
-Zephyr/Kconfig/ZBOSS flags when built inside a Zephyr application.
+`NrfZBMCpp` is a static library with `INTERFACE` include directory and PUBLIC
+`-freflection`. It inherits Zephyr/Kconfig flags through `zephyr_interface` and,
+when available, links `zboss` PUBLIC so the library and its consumers use the
+same ZBOSS role, configuration, and ABI definitions.
 
 ## 15. Storage and lifetime model
 

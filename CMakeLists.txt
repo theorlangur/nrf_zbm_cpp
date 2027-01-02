@@ -17,7 +17,13 @@ target_include_directories(NrfZBMCpp INTERFACE
 target_include_directories(NrfZBMCpp PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_options(NrfZBMCpp PUBLIC -freflection)
 
-# Inherit Zephyr flags, Kconfig defines, and subsystem include paths (including ncs-zigbee)
+# Inherit Zephyr flags, Kconfig defines, and subsystem include paths
 if(TARGET zephyr_interface)
     target_link_libraries(NrfZBMCpp PRIVATE zephyr_interface)
+endif()
+
+# ZBOSS role and configuration defines change ABI layouts. Use the SDK target
+# so both the library sources and its consumers see the same configuration.
+if(TARGET zboss)
+    target_link_libraries(NrfZBMCpp PUBLIC zboss)
 endif()

@@ -81,8 +81,10 @@ target_include_directories(NrfZBMCpp PRIVATE $<TARGET_PROPERTY:app,INCLUDE_DIREC
 target_compile_options(app PRIVATE -freflection)
 ```
 
-`NrfZBMCpp` adds `-freflection` to its own PUBLIC compile options and propagates
-Zephyr flags via `zephyr_interface`.
+`NrfZBMCpp` adds `-freflection` to its own PUBLIC compile options, inherits
+Zephyr flags via `zephyr_interface`, and links `zboss` PUBLIC. The `zboss` link
+propagates the selected ZBOSS role/configuration defines and include paths to
+both the library sources and applications using the library.
 
 ### ZBOSS memory configuration
 
