@@ -44,7 +44,7 @@ namespace zbm
             ,signal_to_param_t{ZB_COMMON_SIGNAL_CAN_SLEEP,              ^^zb_zdo_signal_can_sleep_params_t}
             ,signal_to_param_t{ZB_ZDO_SIGNAL_DEVICE_AUTHORIZED,         ^^zb_zdo_signal_device_authorized_params_t}
             ,signal_to_param_t{ZB_ZDO_SIGNAL_DEVICE_UPDATE,             ^^zb_zdo_signal_device_update_params_t}
-            ,signal_to_param_t{ZB_NLME_STATUS_INDICATION,               ^^zb_nwk_command_status_t}
+            ,signal_to_param_t{ZB_NLME_STATUS_INDICATION,               ^^zb_zdo_signal_nlme_status_indication_params_t}
             ,signal_to_param_t{ZB_NWK_SIGNAL_PERMIT_JOIN_STATUS,        ^^zb_uint8_t}
             ,signal_to_param_t{ZB_ZDO_SIGNAL_DEVICE_INTERVIEW_FINISHED, ^^zb_zdo_signal_device_ready_for_interview_params_t}
             ,signal_to_param_t{ZB_ZDO_DEVICE_UNAVAILABLE,               ^^zb_zdo_device_unavailable_params_t}
