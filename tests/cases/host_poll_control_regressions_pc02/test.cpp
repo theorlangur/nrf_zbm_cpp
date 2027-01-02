@@ -341,6 +341,81 @@ namespace
         f.stop_and_drain_delayed_check_in();
     }
 
+    void test_stop_during_pending_binding_ignores_success()
+    {
+        fixture f;
+        f.start_and_confirm();
+        zb_test_state.defer_binding_response = ZB_TRUE;
+
+        auto result = f.check_in_response(true, 40);
+        CHECK(result.status == RET_BUSY);
+        CHECK(f.handler.pending_response_process == 1);
+        const auto start_calls = zb_test_state.start_fast_poll_calls;
+
+        f.handler.stop();
+        CHECK(!f.handler.active);
+        f.complete_binding(ZB_TRUE);
+
+        CHECK(!f.handler.fast_poll_active);
+        CHECK(zb_test_state.start_fast_poll_calls == start_calls);
+        CHECK(f.handler.pending_response_process == 0);
+        CHECK(f.handler.in_flight_bind_check == 0);
+        CHECK(zb_test_state.finish_status == ZB_ZCL_STATUS_FAIL);
+        CHECK(zb_test_state.assertion_failures == 0);
+        f.stop_and_drain_delayed_check_in();
+    }
+
+    void test_stop_during_pending_binding_ignores_failure()
+    {
+        fixture f;
+        f.start_and_confirm();
+        zb_test_state.defer_binding_response = ZB_TRUE;
+
+        auto result = f.check_in_response(true, 40);
+        CHECK(result.status == RET_BUSY);
+        CHECK(f.handler.pending_response_process == 1);
+        const auto start_calls = zb_test_state.start_fast_poll_calls;
+
+        f.handler.stop();
+        f.complete_binding(ZB_FALSE);
+
+        CHECK(!f.handler.fast_poll_active);
+        CHECK(zb_test_state.start_fast_poll_calls == start_calls);
+        CHECK(f.handler.pending_response_process == 0);
+        CHECK(f.handler.in_flight_bind_check == 0);
+        CHECK(zb_test_state.finish_status == ZB_ZCL_STATUS_FAIL);
+        CHECK(zb_test_state.assertion_failures == 0);
+        f.stop_and_drain_delayed_check_in();
+    }
+
+    void test_stop_restart_does_not_replay_pending_response()
+    {
+        fixture f;
+        f.start_and_confirm();
+        zb_test_state.defer_binding_response = ZB_TRUE;
+
+        auto result = f.check_in_response(true, 40);
+        CHECK(result.status == RET_BUSY);
+        const auto start_calls = zb_test_state.start_fast_poll_calls;
+
+        f.handler.stop();
+        f.handler.start();
+        CHECK(!f.handler.active);
+        CHECK(f.handler.pending_start);
+
+        f.complete_binding(ZB_TRUE);
+
+        CHECK(!f.handler.fast_poll_active);
+        CHECK(zb_test_state.start_fast_poll_calls == start_calls);
+        CHECK(f.handler.active);
+        CHECK(!f.handler.pending_start);
+        CHECK(f.handler.in_flight_check_in == 1);
+        CHECK(f.handler.pending_response_process == 0);
+        CHECK(f.handler.in_flight_bind_check == 0);
+        CHECK(zb_test_state.assertion_failures == 0);
+        f.stop_and_drain_delayed_check_in();
+    }
+
     void test_stop_restart_cancels_extended_window()
     {
         fixture f;
@@ -428,6 +503,9 @@ int main()
     test_late_response_cannot_extend_after_watchdog();
     test_binding_failure_releases_pending_response();
     test_delayed_binding_after_timeout_keeps_admitted_response();
+    test_stop_during_pending_binding_ignores_success();
+    test_stop_during_pending_binding_ignores_failure();
+    test_stop_restart_does_not_replay_pending_response();
     test_stop_restart_cancels_extended_window();
     test_fast_poll_stop_releases_deferred_check_in();
     test_alarm_scheduling_failures_fail_closed();

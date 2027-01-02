@@ -44,6 +44,7 @@ namespace
     void prepare_response_window(handler_t &handler)
     {
         zb_test_state = {};
+        handler.active = true;
         handler.active_response_window = true;
         handler.fast_poll_active = true;
         handler.fast_poll_start_timestamp = 0;

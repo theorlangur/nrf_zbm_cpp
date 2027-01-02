@@ -120,6 +120,7 @@ namespace
         auto header = prepare_buffer(payload.data(), payload.size(),
                                      ZB_ZCL_CMD_POLL_CONTROL_CHECK_IN_RESPONSE_ID, data_offset);
         prepare_fast_poll();
+        handler.active = true;
         handler.active_response_window = true;
         // The response arrives while the original watchdog is registered.
         zb_test_state.get_alarm_override = ZB_TRUE;

@@ -121,7 +121,8 @@ int main()
 
     reset_additional_slots();
     value[0] = 0;
-    CHECK(zbm::on_cluster_check_value<validator_desc_ref, 1, 1>(0x30, 2, value) == RET_ERROR);
+    // An endpoint without a dedicated checker is allowed.
+    CHECK(zbm::on_cluster_check_value<validator_desc_ref, 1, 1>(0x30, 2, value) == RET_OK);
 
     auto *slot = zbm::g_AdditionalClusterHandlers<0xfc92, zbm::role_t::Server, 1>.add();
     CHECK(slot != nullptr);

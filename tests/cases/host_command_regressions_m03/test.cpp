@@ -199,10 +199,10 @@ int main()
     CHECK(additional_command == 0x10);
     CHECK(zb_test_buffer_state.finish_calls == 0);
 
-    // Validator miss is an error; a present null checker allows the write.
+    // An absent or null checker allows the write.
     reset_slots();
     reset_recorders();
-    CHECK(zbm::on_cluster_check_value<slot_desc_ref, 1, 1>(0x40, 2, value) == RET_ERROR);
+    CHECK(zbm::on_cluster_check_value<slot_desc_ref, 1, 1>(0x40, 2, value) == RET_OK);
     slot = add_slot();
     CHECK(slot != nullptr);
     if (slot)
