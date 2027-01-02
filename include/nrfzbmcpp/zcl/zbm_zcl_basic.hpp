@@ -36,7 +36,7 @@ namespace zbm
             PowerSource power_source{PowerSource::Unknown};
 
             [[=cmd_in_a{ZB_ZCL_CMD_BASIC_RESET_ID}]]
-            cmd_handling_result_t(*on_reset)();
+            cmd_handling_result_t(*on_reset)() = {};
         };
 
         struct basic_names_t: basic_min_t

@@ -24,7 +24,7 @@ namespace zbm
             /* Commands                                                           */
             /**********************************************************************/
             [[=cmd_in_a{kCMD_CALIBRATE}]]
-            cmd_handling_result_t(*calibrate)(uint32_t param);
+            cmd_handling_result_t(*calibrate)(uint32_t param) = {};
 	};
     }
 }
