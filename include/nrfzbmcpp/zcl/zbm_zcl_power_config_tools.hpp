@@ -7,6 +7,7 @@
 #include <zephyr/drivers/adc.h>
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/regulator.h>
+#include <atomic>
 
 namespace zbm
 {
@@ -70,14 +71,23 @@ namespace zbm
             bool different_thread = false;
         };
 
+
+        template<bool multithread>
+        struct measure_voltage_type_helper_t { using type = int32_t; };
+        template<>
+        struct measure_voltage_type_helper_t<true> { using type = std::atomic<int32_t>; };
+
         template<battery_cfg_t cfg, class EP>
         struct battery_measurements_block_t
         {
-            static const constexpr auto kAttrBattVoltage = ^^power_cfg_battery_info_t::batt_voltage;
-            static const constexpr auto kAttrBattPercentage = ^^power_cfg_battery_info_t::batt_percentage_remaining;
             static_assert(cfg.maxBatteryVoltage > 0);
             static_assert(cfg.minBatteryVoltage > 0);
             static_assert(cfg.maxBatteryVoltage > cfg.minBatteryVoltage);
+
+            using measure_voltage_t = typename measure_voltage_type_helper_t<cfg.different_thread>::type;
+
+            static const constexpr auto kAttrBattVoltage = ^^power_cfg_battery_info_t::batt_voltage;
+            static const constexpr auto kAttrBattPercentage = ^^power_cfg_battery_info_t::batt_percentage_remaining;
             static const constexpr int32_t g_BatteryVoltageRange = cfg.maxBatteryVoltage - cfg.minBatteryVoltage;//mV
             inline static battery_measurements_block_t *g_Battery = nullptr;
 
@@ -86,7 +96,7 @@ namespace zbm
             const struct device *regulator;
             const struct device *gpio_port;
             int gpio_pin;
-            int32_t last_measured_voltage = 0;
+            measure_voltage_t last_measured_voltage = 0;
 
             std::expected<int32_t, int> update()
             {
@@ -105,13 +115,14 @@ namespace zbm
                 err = adc_read_dt(&adc_channels[cfg.battery_adc_channel], &sequence);
                 if (err == 0)
                 {
-                    last_measured_voltage = (int32_t)buf;
+                    int32_t v = (int32_t)buf;
                     err = adc_raw_to_millivolts_dt(&adc_channels[cfg.battery_adc_channel],
-                            &last_measured_voltage);
+                            &v);
                     if (err != RET_OK)
                         return std::unexpected(err);
 
-                    last_measured_voltage = std::clamp(last_measured_voltage, cfg.minBatteryVoltage, cfg.maxBatteryVoltage);
+                    v = std::clamp(v, cfg.minBatteryVoltage, cfg.maxBatteryVoltage);
+                    last_measured_voltage = v;
 
                     //printk("update_battery_state_zb: volt %d\r\n", last_measured_voltage);
                     if constexpr (cfg.different_thread)
@@ -133,8 +144,9 @@ namespace zbm
 
             void set_zb_attributes()
             {
-                zb_ep.template set<kAttrBattVoltage>(uint8_t(last_measured_voltage / 100));
-                zb_ep.template set<kAttrBattPercentage>(uint8_t((last_measured_voltage - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
+                int32_t v = last_measured_voltage;
+                zb_ep.template set<kAttrBattVoltage>(uint8_t(v / 100));
+                zb_ep.template set<kAttrBattPercentage>(uint8_t((v - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
             }
 
             static void update_zb_callback(uint8_t dummy)
