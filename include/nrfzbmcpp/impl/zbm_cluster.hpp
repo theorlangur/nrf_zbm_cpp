@@ -436,8 +436,6 @@ namespace zbm
                     return pSlot->cmd_handler(param);
             }else
             {
-                //something is terribly wrong
-                ZB_ASSERT(addHandlingDepth > 0);
                 return ZB_FALSE;//not processed, whatever default handling is should do the job
             }
         }else
@@ -480,17 +478,12 @@ namespace zbm
             if constexpr (addHandlingDepth > 0)
             {
                 auto *pSlot = g_AdditionalClusterHandlers<i.id, i.role, addHandlingDepth>.find(endpoint);
-                if (!pSlot)
-                    return RET_ERROR;
-                else if (!pSlot->checker)
+                if (!pSlot || !pSlot->checker)
                     return RET_OK;//no checker means 'fine'
                 else
                     return pSlot->checker(attr_id, endpoint, value);
             }else
-            {
-                ZB_ASSERT(false);
-                return RET_ERROR;
-            }
+                return RET_OK;//no checker means 'fine'
         }
 
         template for (constexpr auto ai : cluster_desc_t::attributes_info)
@@ -531,10 +524,7 @@ namespace zbm
                 else
                     return pSlot->write_hook(endpoint, attr_id, new_value, manuf_code);
             }else
-            {
-                ZB_ASSERT(false);
                 return;
-            }
         }
 
         if constexpr (cluster_desc_t::has_auto_saved_attributes())
