@@ -332,15 +332,31 @@ namespace zbm
             && std::is_trivially_constructible_v<T>)
     struct bin_typed_array_t
     {
+        using raw_obj_t = std::array<uint8_t, sizeof(T)>;
+        using raw_t = std::array<uint8_t, N*sizeof(T)>;
         uint8_t len_bytes;
-        T data[N];
+        raw_t data;
 
-        template<size_t M, size_t...idx>
-        constexpr bin_typed_array_t(std::index_sequence<idx...>, std::array<T, M> const &n):
-            len_bytes{sizeof(T) * M},
-            data{ n[idx]... }
+        template<size_t M, size_t... idx>
+            constexpr bin_typed_array_t(
+                    std::index_sequence<idx...>,
+                    const std::array<T, M>& values):
+                len_bytes{sizeof(T) * M},
+            data{}
         {
             static_assert(sizeof(T) * M <= 255);
+
+            auto copy_element = [this]<size_t I>(const T& value)
+            {
+                constexpr size_t offset = I * sizeof(T);
+                const auto bytes =
+                    std::bit_cast<std::array<uint8_t, sizeof(T)>>(value);
+
+                for (size_t i = 0; i < bytes.size(); ++i)
+                    data[offset + i] = bytes[i];
+            };
+
+            (copy_element.template operator()<idx>(values[idx]), ...);
         }
 
         template<size_t M>
@@ -361,10 +377,19 @@ namespace zbm
         size_t raw_size() const { return len_bytes; }
         static constexpr size_t max_size() { return N; }
         static constexpr size_t size_bytes() { return N * sizeof(T); }
-        std::span<const T> sv() const { return valid() ? std::span<const T>{data, size()} : std::span<const T>{}; }
 
-        template<class Me>
-        auto& operator[](this Me const& t, size_t i) { return t.data[i]; }
+        template<class Me> requires (alignof(T) > 1)
+        T operator[](this Me const& t, size_t i) { 
+            T res;
+            std::memcpy(&res, t.data.data() + i*sizeof(T), sizeof(T));
+            return res; 
+        }
+
+        template<class Me> requires (alignof(T) == 1)
+        auto& operator[](this Me const& t, size_t i) { 
+            auto *pRaw = t.data.data() + i*sizeof(T);
+            return *std::start_lifetime_as<T>(pRaw);
+        }
 
         std::optional<uint8_t*> serialize_to(uint8_t *pDst, size_t len) const
         {
@@ -372,7 +397,7 @@ namespace zbm
             if (valid() && len >= serialize_size)
             {
                 *pDst = len_bytes;
-                std::memcpy(pDst + 1, data, len_bytes);
+                std::memcpy(pDst + 1, data.data(), len_bytes);
                 pDst += serialize_size;
                 return pDst;
             }
@@ -385,7 +410,7 @@ namespace zbm
             if (pSrc[0] >= len || pSrc[0] > size_bytes()) return std::nullopt;
             if ((pSrc[0] % sizeof(T)) != 0) return std::nullopt;
             len_bytes = pSrc[0];
-            std::memcpy(data, pSrc + 1, len_bytes);
+            std::memcpy(data.data(), pSrc + 1, len_bytes);
             pSrc += len_bytes + 1;
             return pSrc;
         }
@@ -410,18 +435,23 @@ namespace zbm
             && sizeof(T) <= 255)
     struct bin_typed_t
     {
+        using raw_t = std::array<uint8_t, sizeof(T)>;
         uint8_t len_bytes;
-        T data;
+        raw_t data;
 
         constexpr bin_typed_t(T d = {}):
-            len_bytes{sizeof(T)}
-            , data{d}
+            len_bytes{sizeof(T)},
+            data{std::bit_cast<raw_t>(d)}
         {
         }
 
-        T* operator->() { return &data; }
-        operator T&() { return data; }
-        operator const T&() const { return data; }
+        T* operator->() requires (alignof(T) == 1) { return std::start_lifetime_as<T>(data); }
+        operator T&() requires (alignof(T) == 1) { return *std::start_lifetime_as<T>(data); }
+        operator const T&() const requires (alignof(T) == 1) { return *std::start_lifetime_as<T>(data); }
+
+        operator T() requires (alignof(T) > 1) { 
+            return std::bit_cast<T>(data);
+        }
 
         std::optional<uint8_t*> serialize_to(uint8_t *pDst, size_t len) const
         {
@@ -429,7 +459,7 @@ namespace zbm
             if (len >= serialize_size)
             {
                 *pDst = sizeof(T);
-                std::memcpy(pDst + 1, &data, sizeof(T));
+                std::memcpy(pDst + 1, data.data(), sizeof(T));
                 pDst += serialize_size;
                 return pDst;
             }
@@ -442,7 +472,7 @@ namespace zbm
             if (pSrc[0] >= len || pSrc[0] > sizeof(T)) return std::nullopt;
             if (pSrc[0] != sizeof(T)) return std::nullopt;
             len_bytes = sizeof(T);
-            std::memcpy(&data, pSrc + 1, sizeof(T));
+            std::memcpy(data.data(), pSrc + 1, sizeof(T));
             pSrc += len_bytes + 1;
             return pSrc;
         }
