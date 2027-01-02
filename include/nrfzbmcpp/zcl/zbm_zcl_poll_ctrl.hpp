@@ -150,7 +150,7 @@ namespace zbm
                         }
                     }
                 }
-                else
+                else if (c.long_poll_interval != kLongPollUndefined)
                 {
                     zb_zdo_pim_set_long_poll_interval(ZB_QUARTERECONDS_TO_MSEC(c.long_poll_interval));
                 }

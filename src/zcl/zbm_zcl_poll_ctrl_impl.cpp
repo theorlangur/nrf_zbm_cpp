@@ -83,10 +83,10 @@ namespace zbm
                 uint32_t v;
                 memcpy(&v, value, sizeof(v));
 
-                if (v == kLongPollUndefined)
-                    return RET_OK;
+                //if (v == kLongPollUndefined)
+                //    return RET_ERROR;
 
-                if (v < ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MIN_VALUE || v > ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MAX_VALUE)
+                if (v < ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MIN_VALUE || v > ZB_ZCL_POLL_CONTROL_LONG_POLL_INTERVAL_MAX_VALUE)//this will also include kLongPollUndefined
                     return RET_ERROR;
 
                 if (g_pHandler->type_size == sizeof(poll_ctrl_auto_t))
