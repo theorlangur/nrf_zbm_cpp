@@ -141,8 +141,12 @@ namespace
     {
         using scalar_type = zbm::bin_typed_t<std::uint32_t>;
         using array_type = zbm::bin_typed_array_t<std::uint32_t, 4>;
-        static_assert(alignof(scalar_type) == alignof(std::uint32_t));
-        static_assert(alignof(array_type) == alignof(std::uint32_t));
+        static_assert(alignof(scalar_type) == 1);
+        static_assert(alignof(array_type) == 1);
+        static_assert(sizeof(scalar_type) == 1 + sizeof(std::uint32_t));
+        static_assert(sizeof(array_type) == 1 + 4 * sizeof(std::uint32_t));
+        static_assert(offsetof(scalar_type, data) == 1);
+        static_assert(offsetof(array_type, data) == 1);
 
         const std::uint32_t scalar_value = 0x11223344u;
         scalar_type scalar{scalar_value};
@@ -156,7 +160,7 @@ namespace
         const auto scalar_decoded_end = scalar_decoded.serialize_from(scalar_wire.data(), scalar_wire.size());
         CHECK(scalar_decoded_end && *scalar_decoded_end == scalar_wire.data() + scalar_wire.size());
         CHECK(scalar_decoded.len_bytes == sizeof(std::uint32_t));
-        CHECK(scalar_decoded.data == scalar_value);
+        CHECK(static_cast<std::uint32_t>(scalar_decoded) == scalar_value);
 
         const std::array<std::uint32_t, 3> values{0x01020304u, 0x11121314u, 0x21222324u};
         array_type array{values};
@@ -176,6 +180,19 @@ namespace
         CHECK(array_decoded.raw_size() == values.size() * sizeof(std::uint32_t));
         CHECK(array_decoded.size() == values.size());
         CHECK(array_decoded[0] == values[0] && array_decoded[1] == values[1] && array_decoded[2] == values[2]);
+
+        // ZBOSS copies OctetString attributes directly into data_p. The
+        // in-memory object must therefore have the same [length][payload]
+        // layout as the wire, without alignment padding.
+        scalar_type raw_scalar{};
+        std::memcpy(static_cast<void*>(&raw_scalar), scalar_wire.data(), scalar_wire.size());
+        CHECK(raw_scalar.len_bytes == sizeof(std::uint32_t));
+        CHECK(static_cast<std::uint32_t>(raw_scalar) == scalar_value);
+
+        array_type raw_array{};
+        std::memcpy(static_cast<void*>(&raw_array), array_wire.data(), array_wire.size());
+        CHECK(raw_array.size() == values.size());
+        CHECK(raw_array[0] == values[0] && raw_array[1] == values[1] && raw_array[2] == values[2]);
 
         std::uint8_t scalar_length = sizeof(std::uint32_t);
         CHECK(scalar_type::validate_value(&scalar_length) == RET_OK);

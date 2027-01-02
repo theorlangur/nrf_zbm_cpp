@@ -58,7 +58,8 @@ namespace
 
         zbm::bin_typed_array_t<std::uint8_t, 255> value{payload};
         CHECK(value.valid());
-        CHECK(value.sv().size() == payload.size());
+        CHECK(value.size() == payload.size());
+        CHECK(value.raw_size() == payload.size());
 
         wire_255_t output{};
         output.fill(0xa5);
@@ -96,18 +97,16 @@ namespace
         array_type value{values};
 
         CHECK(value.valid());
-        CHECK(value.sv().size() == values.size());
-        CHECK(value.sv().data() == value.data);
-        CHECK(std::equal(values.begin(), values.end(), value.sv().begin()));
+        CHECK(value.size() == values.size());
+        CHECK(value[0] == values[0] && value[1] == values[1] && value[2] == values[2]);
 
         array_type empty;
-        CHECK(empty.sv().empty());
+        CHECK(empty.size() == 0);
 
         const auto check_invalid = [](array_type& invalid, std::uint8_t length)
         {
             invalid.len_bytes = length;
             CHECK(!invalid.valid());
-            CHECK(invalid.sv().empty());
 
             std::array<std::uint8_t, 64> output{};
             output.fill(0xa5);

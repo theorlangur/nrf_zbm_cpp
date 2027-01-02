@@ -40,7 +40,7 @@ namespace
         {
             ++typed_hook_calls;
             hook_endpoint = endpoint;
-            typed_decoded_u16 = value.data;
+            typed_decoded_u16 = static_cast<uint16_t>(value);
         }
     };
 }
