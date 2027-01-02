@@ -75,6 +75,7 @@ namespace zbm
         {
             static const constexpr auto kAttrBattVoltage = ^^power_cfg_battery_info_t::batt_voltage;
             static const constexpr auto kAttrBattPercentage = ^^power_cfg_battery_info_t::batt_percentage_remaining;
+            static_assert(cfg.maxBatteryVoltage > cfg.minBatteryVoltage);
             static const constexpr int32_t g_BatteryVoltageRange = cfg.maxBatteryVoltage - cfg.minBatteryVoltage;//mV
             inline static battery_measurements_block_t *g_Battery = nullptr;
 
@@ -104,20 +105,28 @@ namespace zbm
                     adc_raw_to_millivolts_dt(&adc_channels[cfg.battery_adc_channel],
                             &last_measured_voltage);
 
-                    printk("update_battery_state_zb: volt %d\r\n", last_measured_voltage);
+                    last_measured_voltage = std::clamp(last_measured_voltage, cfg.minBatteryVoltage, cfg.maxBatteryVoltage);
+
+                    //printk("update_battery_state_zb: volt %d\r\n", last_measured_voltage);
                     if constexpr (cfg.different_thread)
                     {
-                        static alarm_ext_16_t g_Callback;
-                        g_Callback.Setup([this]{
-                                zb_ep.template set<kAttrBattVoltage>(uint8_t(last_measured_voltage / 100));
-                                zb_ep.template set<kAttrBattPercentage>(uint8_t((last_measured_voltage - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
-                        }, 0);
-                    }else
-                    {
-                        zb_ep.template set<kAttrBattVoltage>(uint8_t(last_measured_voltage / 100));
-                        zb_ep.template set<kAttrBattPercentage>(uint8_t((last_measured_voltage - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
+                        //Note: on RET_OVERFLOW new voltage and percentage won't be published, that's fine
+                        (void)zigbee_schedule_callback(set_zb_attributes_cb, 0);
                     }
+                    else
+                        set_zb_attributes();
                 }
+            }
+
+            static void set_zb_attributes_cb(uint8_t unused)
+            {
+                g_Battery->set_zb_attributes();
+            }
+
+            void set_zb_attributes()
+            {
+                zb_ep.template set<kAttrBattVoltage>(uint8_t(last_measured_voltage / 100));
+                zb_ep.template set<kAttrBattPercentage>(uint8_t((last_measured_voltage - cfg.minBatteryVoltage) * 200 / g_BatteryVoltageRange));
             }
 
             static void update_zb_callback(uint8_t dummy)
@@ -130,7 +139,6 @@ namespace zbm
             {
                 if (g_Battery)//double init not allowed
                     return -1;
-                g_Battery = this;
 
                 if (!adc_is_ready_dt(&adc_channels[cfg.battery_adc_channel])) {
                     printk("ADC controller device %s not ready\n", adc_channels[cfg.battery_adc_channel].dev->name);
@@ -142,6 +150,8 @@ namespace zbm
                     printk("Could not setup channel #%d (%d)\n", 0, err);
                     return err;
                 }
+
+                g_Battery = this;
                 return 0;
             }
         };
