@@ -118,7 +118,7 @@ namespace zbm
 
         static constexpr size_t serialize_limit() { return N; }
         static constexpr type_t type_id() { return type_t::CharStr; }
-        static zb_ret_t validate_value(uint8_t *value) { return *value < N ? RET_OK : RET_ERROR; }
+        static zb_ret_t validate_value(const uint8_t *value) { return *value < N ? RET_OK : RET_ERROR; }
 
         template<size_t M> friend consteval bool valid_str_buf_layout();
     };
@@ -164,7 +164,7 @@ namespace zbm
 
         static constexpr size_t serialize_limit() { return N; }
         static constexpr type_t type_id() { return type_t::OctetStr; }
-        static zb_ret_t validate_value(uint8_t *value) { return *value < N ? RET_OK : RET_ERROR; }
+        static zb_ret_t validate_value(const uint8_t *value) { return *value < N ? RET_OK : RET_ERROR; }
 
         template<size_t M> friend consteval bool valid_octet_buf_layout();
     };
@@ -251,7 +251,7 @@ namespace zbm
         }
 
         static constexpr type_t type_id() { return type_t::CharStr; }
-        static zb_ret_t validate_value(uint8_t *value) { return *value < N ? RET_OK : RET_ERROR; }
+        static zb_ret_t validate_value(const uint8_t *value) { return *value < N ? RET_OK : RET_ERROR; }
     };
 
     template<char... c>
@@ -325,7 +325,7 @@ namespace zbm
         }
 
         static constexpr type_t type_id() { return type_t::OctetStr; }
-        static zb_ret_t validate_value(uint8_t *value) { return *value < N ? RET_OK : RET_ERROR; }
+        static zb_ret_t validate_value(const uint8_t *value) { return *value < N ? RET_OK : RET_ERROR; }
     };
 
     template<class T, size_t N> requires (std::is_trivially_copyable_v<T>
@@ -396,7 +396,7 @@ namespace zbm
         }
 
         static constexpr type_t type_id() { return type_t::OctetStr; }
-        static zb_ret_t validate_value(uint8_t *value)
+        static zb_ret_t validate_value(const uint8_t *value)
         {
             if (*value > size_bytes())
                 return RET_ERROR;
@@ -453,7 +453,7 @@ namespace zbm
         }
 
         static constexpr type_t type_id() { return type_t::OctetStr; }
-        static zb_ret_t validate_value(uint8_t *value)
+        static zb_ret_t validate_value(const uint8_t *value)
         {
             if (*value != sizeof(T))
                 return RET_ERROR;

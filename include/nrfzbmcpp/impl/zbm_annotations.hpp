@@ -10,7 +10,7 @@ namespace zbm
 {
     struct attribute_a
     {
-        using value_checker_t = zb_ret_t(*)(zb_uint8_t *value);
+        using value_checker_t = zb_ret_t(*)(const zb_uint8_t *value);
 
         zb_uint16_t id;
         access_t a = access_t::Read;
@@ -159,15 +159,27 @@ namespace zbm
     }
 
     template<class T>
-    zb_ret_t enum_attribute_validator(zb_uint8_t *value)
+    zb_ret_t enum_attribute_validator(const zb_uint8_t *value)
     {
         static_assert(std::is_enum_v<T>, "Only enum types are expected here");
         static_assert(sizeof(T) <= 2, "Not bigger than 16 bits");
-        T *v = reinterpret_cast<T*>(value);
+        const T *v = reinterpret_cast<const T*>(value);
         //should check if value is one of the defined enum values
         template for(constexpr auto e : std::define_static_array(std::meta::enumerators_of(^^T)))
             if ([:e:] == *v) return RET_OK;
         return RET_ERROR;
+    }
+
+    inline zb_ret_t bool_attribute_validator(const zb_uint8_t *value)
+    {
+        switch(*value)
+        {
+            case 0:
+            case 1:
+                return RET_OK;
+            default:
+                return RET_ERROR;
+        }
     }
 
     template<class T>
@@ -177,6 +189,8 @@ namespace zbm
             return &T::validate_value;
         else if constexpr (std::is_enum_v<T>)
             return &enum_attribute_validator<T>;
+        else if constexpr (std::is_same_v<T, bool>)
+            return &bool_attribute_validator;
         else
             return {};
     }

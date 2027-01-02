@@ -178,27 +178,41 @@ namespace zbm
         const uint8_t *pData;
         size_t dataLeft;
         bool error = false;
-        template<class A> requires ((alignof(A) == 1) && !serializable_c<A>)
+        template<class A> requires ((alignof(A) == 1) && !serializable_c<A> && (sizeof(A) > sizeof(void*)))
         const A& extract()
         {
             const A *p = (const A*)pData;
-            pData += sizeof(A);
-            if (dataLeft < sizeof(A))
+            bool size_ok = dataLeft >= sizeof(A);
+            bool value_ok = true;
+            constexpr auto validator = get_attribute_validator_for_type<A>();
+            if constexpr (validator)
+                value_ok = size_ok && (validator(pData) == RET_OK);
+            if (!size_ok || !value_ok)
             {
+                static A g_Dummy;
                 error = true;
                 dataLeft = 0;
+                return g_Dummy;
             }
             else
+            {
                 dataLeft -= sizeof(A);
+            }
+            pData += sizeof(A);
             return *p;
         }
 
-        template<class A> requires ((alignof(A) > 1) && !serializable_c<A>)
+        template<class A> requires (((alignof(A) > 1) || (sizeof(A) <= sizeof(void*))) && !serializable_c<A>)
         A extract()
         {
             static_assert(sizeof(A) <= 4, "type_t is too big");
             const A *p = (const A*)pData;
-            if (dataLeft < sizeof(A))
+            bool size_ok = dataLeft >= sizeof(A);
+            bool value_ok = true;
+            constexpr auto validator = get_attribute_validator_for_type<A>();
+            if constexpr (validator)
+                value_ok = size_ok && (validator(pData) == RET_OK);
+            if (!size_ok || !value_ok)
             {
                 error = true;
                 dataLeft = 0;
@@ -223,6 +237,16 @@ namespace zbm
                 return {};
             }else
             {
+                constexpr auto validator = get_attribute_validator_for_type<A>();
+                if constexpr (validator)
+                {
+                    if (validator(pData) != RET_OK)
+                    {
+                        error = true;
+                        dataLeft = 0;
+                        return {};
+                    }
+                }
                 size_t sz = *res - pData;
                 dataLeft -= sz;
                 pData = *res;

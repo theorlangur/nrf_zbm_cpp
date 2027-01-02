@@ -17,7 +17,7 @@ namespace zbm
     };
 
     template<class T>
-    concept validatable_c = requires { T::validate_value((uint8_t*)nullptr); };
+    concept validatable_c = requires { T::validate_value((const uint8_t*)nullptr); };
 
 
     template<class T>
