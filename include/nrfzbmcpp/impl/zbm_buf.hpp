@@ -16,44 +16,44 @@ namespace zbm
         buf_ptr_base_t(buf_ptr_base_t &&rhs):
             bufid(rhs.bufid)
         {
-            rhs.bufid = 0;
+            rhs.bufid = ZB_BUF_INVALID;
         }
         buf_ptr_base_t& operator=(buf_ptr_base_t &&rhs)
         {
             bufid = rhs.bufid;
-            rhs.bufid = 0;
+            rhs.bufid = ZB_BUF_INVALID;
             return *this;
         }
 
         zb_bufid_t release()
         {
             zb_bufid_t r = bufid; 
-            bufid = 0;
+            bufid = ZB_BUF_INVALID;
             return r;
         }
 
-        zb_uint_t size() const { return bufid ? zb_buf_len(bufid) : 0; }
+        zb_uint_t size() const { return bufid != ZB_BUF_INVALID ? zb_buf_len(bufid) : 0; }
 
-        void* raw() const { return bufid ? zb_buf_begin(bufid) : nullptr; }
+        void* raw() const { return bufid != ZB_BUF_INVALID ? zb_buf_begin(bufid) : nullptr; }
 
         template<class T>
         T* as() const { return reinterpret_cast<T*>(raw()); }
 
         template<class T>
-        T* param() const { return bufid ? reinterpret_cast<T*>(zb_buf_get_tail_func(bufid, sizeof(T))) : nullptr; }
+        T* param() const { return bufid != ZB_BUF_INVALID ? reinterpret_cast<T*>(zb_buf_get_tail_func(bufid, sizeof(T))) : nullptr; }
 
         std::span<const std::uint8_t> const_view() const { return {(const uint8_t*)raw(), size()}; }
 
-        zb_bufid_t bufid = 0;
+        zb_bufid_t bufid = ZB_BUF_INVALID;
     };
 
     struct buf_ptr_t: buf_ptr_base_t
     {
         ~buf_ptr_t() { reset(); }
 
-        void reset(zb_bufid_t b = 0)
+        void reset(zb_bufid_t b = ZB_BUF_INVALID)
         {
-            if (bufid) zb_buf_free(bufid);
+            if (bufid != ZB_BUF_INVALID) zb_buf_free(bufid);
             bufid = b;
         }
     };
