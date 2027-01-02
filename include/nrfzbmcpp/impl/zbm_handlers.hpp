@@ -300,7 +300,16 @@ namespace zbm
                                 call_handler_for_set_attr_value<*ht, h.handler>(pDev, pSetAttributeValue, sv);
                             }
                         }else
-                            call_handler_for_set_attr_value<*ht, h.handler>(pDev, pSetAttributeValue, *(typename[:attr_type:]*)&pSetAttributeValue->values);
+                        {
+                            if constexpr(alignof(pSetAttributeValue->values) >= alignof(typename[:attr_type:]))
+                                call_handler_for_set_attr_value<*ht, h.handler>(pDev, pSetAttributeValue, *(typename[:attr_type:]*)&pSetAttributeValue->values);
+                            else
+                            {
+                                typename[:attr_type:] val;
+                                std::memcpy(&val, &pSetAttributeValue->values, sizeof(typename[:attr_type:]));
+                                call_handler_for_set_attr_value<*ht, h.handler>(pDev, pSetAttributeValue, val);
+                            }
+                        }
                     }
                 }
             }
