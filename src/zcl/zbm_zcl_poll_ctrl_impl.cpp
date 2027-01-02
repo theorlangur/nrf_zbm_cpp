@@ -608,6 +608,9 @@ namespace zbm
                     }
                 };
 
+                if (!active)
+                    return {.status = RET_ERROR};
+
                 // Admission was decided when the response arrived. The
                 // asynchronous binding check must not re-open or close that
                 // decision based on the original watchdog alarm.
