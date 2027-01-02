@@ -75,6 +75,8 @@ namespace zbm
         {
             static const constexpr auto kAttrBattVoltage = ^^power_cfg_battery_info_t::batt_voltage;
             static const constexpr auto kAttrBattPercentage = ^^power_cfg_battery_info_t::batt_percentage_remaining;
+            static_assert(cfg.maxBatteryVoltage > 0);
+            static_assert(cfg.minBatteryVoltage > 0);
             static_assert(cfg.maxBatteryVoltage > cfg.minBatteryVoltage);
             static const constexpr int32_t g_BatteryVoltageRange = cfg.maxBatteryVoltage - cfg.minBatteryVoltage;//mV
             inline static battery_measurements_block_t *g_Battery = nullptr;
@@ -86,7 +88,7 @@ namespace zbm
             int gpio_pin;
             int32_t last_measured_voltage = 0;
 
-            void update()
+            std::expected<int32_t, int> update()
             {
                 reg_raii_t<cfg.with_regulators> batteryRegulator(regulator);
                 adc_raii_t<cfg.disconnect_adc> adcReg(&adc_channels[cfg.battery_adc_channel], gpio_port, gpio_pin);
@@ -96,14 +98,18 @@ namespace zbm
                     /* buffer size in bytes, not number of samples */
                     .buffer_size = sizeof(buf),
                 };
-                (void)adc_sequence_init_dt(&adc_channels[cfg.battery_adc_channel], &sequence);
+                int err = adc_sequence_init_dt(&adc_channels[cfg.battery_adc_channel], &sequence);
+                if (err != RET_OK)
+                    return std::unexpected(err);
 
-                int err = adc_read_dt(&adc_channels[cfg.battery_adc_channel], &sequence);
+                err = adc_read_dt(&adc_channels[cfg.battery_adc_channel], &sequence);
                 if (err == 0)
                 {
                     last_measured_voltage = (int32_t)buf;
-                    adc_raw_to_millivolts_dt(&adc_channels[cfg.battery_adc_channel],
+                    err = adc_raw_to_millivolts_dt(&adc_channels[cfg.battery_adc_channel],
                             &last_measured_voltage);
+                    if (err != RET_OK)
+                        return std::unexpected(err);
 
                     last_measured_voltage = std::clamp(last_measured_voltage, cfg.minBatteryVoltage, cfg.maxBatteryVoltage);
 
@@ -115,7 +121,9 @@ namespace zbm
                     }
                     else
                         set_zb_attributes();
-                }
+                    return last_measured_voltage;
+                }else
+                    return std::unexpected(err);
             }
 
             static void set_zb_attributes_cb(uint8_t unused)
